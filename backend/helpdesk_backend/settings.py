@@ -36,6 +36,9 @@ INSTALLED_APPS = [
     'content',
     'newsletter',
     'dashboard',
+    'quotations',
+    'audit',
+    'automation',
 ]
 
 MIDDLEWARE = [
@@ -121,7 +124,7 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # CORS settings
-CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:3000').split(',')
+CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:3000,http://127.0.0.1:3000').split(',')
 CORS_ALLOW_CREDENTIALS = True
 
 # Django REST Framework
@@ -190,6 +193,10 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'dashboard.tasks.process_report_schedules',
         'schedule': crontab(minute=0),
     },
+    'escalate-sla-breaches-every-15min': {
+        'task': 'dashboard.tasks.escalate_sla_breaches',
+        'schedule': crontab(minute='*/15'),
+    },
 }
 
 # Automated assignment settings
@@ -251,9 +258,4 @@ if not DEBUG:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
 
-    # CORS Configuration
-CORS_ALLOWED_ORIGINS = [
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-]
-CORS_ALLOW_CREDENTIALS = True
+    # CORS Configuration (handled above via env)

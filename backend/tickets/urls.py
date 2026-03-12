@@ -6,6 +6,7 @@ from . import views
 router = DefaultRouter()
 router.register(r'service-types', views.ServiceTypeViewSet, basename='service-type')
 router.register(r'canned-responses', views.CannedResponseViewSet, basename='canned-response')
+router.register(r'tags', views.TagViewSet, basename='tag')
 router.register(r'', views.SupportTicketViewSet, basename='ticket')
 
 # Nested routers for comments and attachments

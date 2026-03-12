@@ -125,6 +125,55 @@ class ServiceResource(models.Model):
         ordering = ['-created_at']
 
 
+class ForumCategory(models.Model):
+    """Forum discussion categories shown on the public portal."""
+    ICON_CHOICES = [
+        ('community',    'Community'),
+        ('integration',  'Integration'),
+        ('feature',      'Feature Request'),
+        ('announcement', 'Announcement'),
+        ('bug',          'Bug / Problem'),
+        ('tip',          'Tips & Tricks'),
+        ('general',      'General'),
+    ]
+
+    name        = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+    icon        = models.CharField(max_length=20, choices=ICON_CHOICES, default='general')
+    order       = models.IntegerField(default=0)
+    is_active   = models.BooleanField(default=True)
+    created_at  = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        verbose_name        = 'Forum Category'
+        verbose_name_plural = 'Forum Categories'
+        ordering            = ['order', 'name']
+
+
+class ForumTopic(models.Model):
+    """A public discussion topic posted to a forum category."""
+    category     = models.ForeignKey(ForumCategory, on_delete=models.CASCADE, related_name='topics')
+    title        = models.CharField(max_length=300)
+    content      = models.TextField(blank=True)
+    author_name  = models.CharField(max_length=150, blank=True)
+    author_email = models.EmailField(blank=True)
+    is_published = models.BooleanField(default=False)
+    view_count   = models.PositiveIntegerField(default=0)
+    created_at   = models.DateTimeField(auto_now_add=True)
+    updated_at   = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.title
+
+    class Meta:
+        verbose_name        = 'Forum Topic'
+        verbose_name_plural = 'Forum Topics'
+        ordering            = ['-created_at']
+
+
 class Announcement(models.Model):
     """Portal announcements shown to clients."""
     TYPE_CHOICES = [

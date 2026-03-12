@@ -27,10 +27,11 @@ class UserSerializer(serializers.ModelSerializer):
             'id', 'username', 'email', 'first_name', 'last_name', 'full_name',
             'role', 'phone', 'address', 'avatar', 'department', 'department_name',
             'is_activated', 'is_active', 'activated_at', 'activated_by', 'activated_by_name',
+            'skills', 'is_on_duty', 'max_tickets', 'max_jobs', 'totp_enabled',
             'preferences', 'date_joined', 'created_at', 'updated_at'
         ]
         read_only_fields = [
-            'is_activated', 'activated_at', 'activated_by', 
+            'is_activated', 'activated_at', 'activated_by',
             'date_joined', 'created_at', 'updated_at'
         ]
         extra_kwargs = {
@@ -64,6 +65,10 @@ class ClientProfileSerializer(serializers.ModelSerializer):
 
 
 class ClientDirectorySerializer(serializers.ModelSerializer):
+    account_manager_name = serializers.CharField(
+        source='account_manager.get_full_name', read_only=True
+    )
+
     class Meta:
         model = Client
         fields = [
@@ -74,6 +79,10 @@ class ClientDirectorySerializer(serializers.ModelSerializer):
             'address',
             'company_name',
             'is_active',
+            'is_vip',
+            'vip_tier',
+            'account_manager',
+            'account_manager_name',
             'created_at',
             'updated_at',
         ]

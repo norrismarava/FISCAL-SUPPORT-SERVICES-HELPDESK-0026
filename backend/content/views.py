@@ -4,15 +4,18 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
+from django.db.models import Q
 
 from .models import (
     BlogCategory, BlogPost, FAQCategory, FAQ,
-    Service, ServiceResource, Announcement
+    Service, ServiceResource, Announcement,
+    ForumCategory, ForumTopic,
 )
 from .serializers import (
     BlogCategorySerializer, BlogPostListSerializer, BlogPostDetailSerializer,
     FAQCategorySerializer, FAQSerializer,
-    ServiceSerializer, ServiceResourceSerializer, AnnouncementSerializer
+    ServiceSerializer, ServiceResourceSerializer, AnnouncementSerializer,
+    ForumCategorySerializer, ForumTopicSerializer,
 )
 from .permissions import IsAdminUser
 
@@ -124,6 +127,34 @@ class FAQViewSet(viewsets.ModelViewSet):
             return [AllowAny()]
         return [IsAuthenticated(), IsAdminUser()]
     
+    @action(detail=False, methods=['get'], url_path='kb_search')
+    def kb_search(self, request):
+        """
+        Unified KB search across FAQs and blog posts.
+        Used by the ticket form to surface relevant articles as the agent types.
+        GET /api/content/faqs/kb_search/?q=printer+not+working&limit=5
+        """
+        from .serializers import BlogPostListSerializer
+        q = request.query_params.get('q', '').strip()
+        limit = min(int(request.query_params.get('limit', 5)), 20)
+
+        if not q or len(q) < 3:
+            return Response({'faqs': [], 'articles': [], 'query': q})
+
+        faq_qs = FAQ.objects.filter(is_published=True).filter(
+            Q(question__icontains=q) | Q(answer__icontains=q)
+        )[:limit]
+
+        blog_qs = BlogPost.objects.filter(is_published=True).filter(
+            Q(title__icontains=q) | Q(content__icontains=q) | Q(excerpt__icontains=q)
+        )[:limit]
+
+        return Response({
+            'faqs': FAQSerializer(faq_qs, many=True).data,
+            'articles': BlogPostListSerializer(blog_qs, many=True).data,
+            'query': q,
+        })
+
     @action(detail=False, methods=['get'])
     def by_category(self, request):
         """Get FAQs grouped by category"""
@@ -230,3 +261,63 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         announcement.save(update_fields=['is_published', 'updated_at'])
         serializer = self.get_serializer(announcement)
         return Response(serializer.data)
+
+
+class ForumCategoryViewSet(viewsets.ModelViewSet):
+    """Forum categories — public read, staff write."""
+    serializer_class = ForumCategorySerializer
+    filter_backends  = [DjangoFilterBackend, OrderingFilter]
+    filterset_fields = ['is_active']
+    ordering         = ['order', 'name']
+
+    def get_queryset(self):
+        is_staff = (
+            self.request.user.is_authenticated and
+            self.request.user.role in ['admin', 'manager', 'accounts']
+        )
+        if is_staff:
+            return ForumCategory.objects.all()
+        return ForumCategory.objects.filter(is_active=True)
+
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve']:
+            return [AllowAny()]
+        return [IsAuthenticated(), IsAdminUser()]
+
+
+class ForumTopicViewSet(viewsets.ModelViewSet):
+    """Forum topics — public create & read, staff publish/delete."""
+    serializer_class = ForumTopicSerializer
+    filter_backends  = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['category', 'is_published']
+    search_fields    = ['title', 'content', 'author_name']
+    ordering_fields  = ['created_at']
+    ordering         = ['-created_at']
+
+    def get_queryset(self):
+        is_staff = (
+            self.request.user.is_authenticated and
+            self.request.user.role in ['admin', 'manager', 'accounts']
+        )
+        if is_staff:
+            return ForumTopic.objects.select_related('category').all()
+        return ForumTopic.objects.select_related('category').filter(is_published=True)
+
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve', 'create']:
+            return [AllowAny()]
+        return [IsAuthenticated(), IsAdminUser()]
+
+    @action(detail=True, methods=['post'])
+    def publish(self, request, pk=None):
+        topic = self.get_object()
+        topic.is_published = True
+        topic.save(update_fields=['is_published', 'updated_at'])
+        return Response(ForumTopicSerializer(topic).data)
+
+    @action(detail=True, methods=['post'])
+    def unpublish(self, request, pk=None):
+        topic = self.get_object()
+        topic.is_published = False
+        topic.save(update_fields=['is_published', 'updated_at'])
+        return Response(ForumTopicSerializer(topic).data)

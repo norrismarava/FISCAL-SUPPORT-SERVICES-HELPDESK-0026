@@ -1,6 +1,26 @@
 from rest_framework import serializers
 
-from .models import ReportSchedule
+from .models import ReportSchedule, RoutingRule
+
+
+class RoutingRuleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = RoutingRule
+        fields = [
+            'id',
+            'name',
+            'rule_type',
+            'match_value',
+            'preferred_technician_ids',
+            'strategy',
+            'applies_to',
+            'priority',
+            'is_active',
+            'created_by',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = ['created_by', 'created_at', 'updated_at']
 
 
 class ReportScheduleSerializer(serializers.ModelSerializer):

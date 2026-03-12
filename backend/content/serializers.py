@@ -1,7 +1,8 @@
 from rest_framework import serializers
 from .models import (
-    BlogCategory, BlogPost, FAQCategory, FAQ, 
-    Service, ServiceResource, Announcement
+    BlogCategory, BlogPost, FAQCategory, FAQ,
+    Service, ServiceResource, Announcement,
+    ForumCategory, ForumTopic,
 )
 
 
@@ -117,3 +118,36 @@ class AnnouncementSerializer(serializers.ModelSerializer):
             'updated_at',
         ]
         read_only_fields = ['created_at', 'updated_at']
+
+
+class ForumTopicSerializer(serializers.ModelSerializer):
+    category_name = serializers.CharField(source='category.name', read_only=True)
+
+    class Meta:
+        model = ForumTopic
+        fields = [
+            'id', 'category', 'category_name', 'title', 'content',
+            'author_name', 'author_email', 'is_published',
+            'view_count', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['is_published', 'view_count', 'created_at', 'updated_at']
+
+
+class ForumCategorySerializer(serializers.ModelSerializer):
+    topics_count  = serializers.SerializerMethodField()
+    recent_topics = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ForumCategory
+        fields = [
+            'id', 'name', 'description', 'icon', 'order',
+            'is_active', 'topics_count', 'recent_topics', 'created_at',
+        ]
+        read_only_fields = ['created_at']
+
+    def get_topics_count(self, obj):
+        return obj.topics.filter(is_published=True).count()
+
+    def get_recent_topics(self, obj):
+        topics = obj.topics.filter(is_published=True)[:3]
+        return ForumTopicSerializer(topics, many=True).data

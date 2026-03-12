@@ -27,10 +27,13 @@ class CallLogActivitySerializer(serializers.ModelSerializer):
 
 class CallLogListSerializer(serializers.ModelSerializer):
     """Serializer for call log list view"""
-    assigned_technician_name = serializers.CharField(
-        source='assigned_technician.get_full_name', 
-        read_only=True
-    )
+    assigned_technician_name = serializers.SerializerMethodField()
+
+    def get_assigned_technician_name(self, obj):
+        tech = obj.assigned_technician
+        if not tech:
+            return None
+        return tech.get_full_name() or tech.username or None
     created_by_name = serializers.CharField(source='created_by.get_full_name', read_only=True)
     created_by_role = serializers.CharField(source='created_by.role', read_only=True)
     fault_type_display = serializers.CharField(source='get_fault_type_display', read_only=True)
@@ -52,9 +55,23 @@ class CallLogListSerializer(serializers.ModelSerializer):
             'assigned_technician', 'assigned_technician_name',
             'technicians_helped',
             'created_by', 'created_by_name', 'created_by_role',
-            'booking_date', 'created_at', 'updated_at'
+            'booking_date', 'created_at', 'updated_at', 'completed_at'
         ]
         read_only_fields = ['job_id', 'job_number', 'created_at', 'updated_at']
+
+    FINANCIAL_FIELDS = {
+        'full_amount', 'amount_deposited', 'balance_due', 'amount_charged',
+        'discount_amount', 'invoice_sent_at', 'invoice_sent_by', 'invoice_sent_by_name',
+        'payment_terms_type',
+    }
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and getattr(request.user, 'role', None) == 'technician':
+            for field in self.FINANCIAL_FIELDS:
+                data.pop(field, None)
+        return data
 
     def get_balance_due(self, obj):
         return float(obj.balance_due or 0)
@@ -112,6 +129,21 @@ class CallLogDetailSerializer(serializers.ModelSerializer):
             'job_id', 'job_number', 'created_by', 
             'created_at', 'updated_at', 'completed_at'
         ]
+
+    FINANCIAL_FIELDS = {
+        'full_amount', 'amount_deposited', 'balance_due', 'amount_charged',
+        'discount_amount', 'zimra_reference', 'invoice_number',
+        'invoice_sent_at', 'invoice_sent_note', 'invoice_sent_by', 'invoice_sent_by_name',
+        'payment_terms_type', 'special_terms_notes',
+    }
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and getattr(request.user, 'role', None) == 'technician':
+            for field in self.FINANCIAL_FIELDS:
+                data.pop(field, None)
+        return data
 
     def get_balance_due(self, obj):
         return float(obj.balance_due or 0)

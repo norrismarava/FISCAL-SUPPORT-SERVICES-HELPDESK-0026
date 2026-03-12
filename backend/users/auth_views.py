@@ -1,6 +1,8 @@
+from datetime import timedelta
 from django.contrib.auth import get_user_model
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.tokens import AccessToken
 from rest_framework.exceptions import AuthenticationFailed
 
 User = get_user_model()
@@ -42,11 +44,25 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
             matched_user.save(update_fields=['is_active', 'is_activated'])
 
         try:
-            return super().validate(attrs)
+            data = super().validate(attrs)
         except AuthenticationFailed:
             if matched_user and matched_user.role in INTERNAL_ROLES and (not matched_user.is_active or not matched_user.is_activated):
                 raise AuthenticationFailed('Account pending activation. Please contact an administrator.')
             raise
+
+        # If 2FA is enabled, replace tokens with a short-lived partial token
+        user = self.user
+        if user and user.totp_enabled and user.totp_secret:
+            partial = AccessToken()
+            partial.set_exp(lifetime=timedelta(minutes=5))
+            partial['user_id'] = user.pk
+            partial['totp_pending'] = True
+            return {
+                'requires_2fa': True,
+                'partial_token': str(partial),
+            }
+
+        return data
 
 
 class EmailOrUsernameTokenObtainPairView(TokenObtainPairView):

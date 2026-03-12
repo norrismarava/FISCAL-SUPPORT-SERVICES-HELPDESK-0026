@@ -1,73 +1,173 @@
-# React + TypeScript + Vite
+# Fiscal Support Services Helpdesk - Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A modern, world-class helpdesk application built with React, featuring a stunning emerald green theme. This application provides comprehensive support ticket management, job/call log tracking, and user management capabilities.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+✨ **Authentication System**
+- Secure login and registration
+- JWT token-based authentication
+- Password change functionality
+- Role-based access control
 
-## React Compiler
+🎫 **Ticket Management**
+- Create and manage support tickets
+- Real-time status tracking
+- Comment system for collaboration
+- Priority and service type categorization
+- Detailed ticket views
 
-The React Compiler is currently not compatible with SWC. See [this issue](https://github.com/vitejs/vite-plugin-react/issues/428) for tracking the progress.
+💼 **Jobs/Call Logs**
+- Create and track service calls
+- Job status management
+- Engineer comments and updates
+- Location and contact tracking
 
-## Expanding the ESLint configuration
+📊 **Dashboard**
+- Role-based statistics
+- Recent tickets and jobs overview
+- Quick actions for common tasks
+- Real-time data updates
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+👥 **User Management** (Admin/Manager)
+- User profile management
+- Department organization
+- Role assignment
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+🎨 **Modern UI/UX**
+- Beautiful emerald green gradient theme
+- Responsive design for all devices
+- Smooth animations and transitions
+- Intuitive navigation
+- Professional card-based layout
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+## Tech Stack
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+- **React 19** - Modern UI library
+- **Vite** - Lightning-fast build tool
+- **React Router** - Client-side routing
+- **Axios** - HTTP client for API calls
+- **TailwindCSS** - Utility-first CSS framework
+- **Headless UI** - Unstyled, accessible components
+- **Lucide React** - Beautiful icon library
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 18+ installed
+- Backend API running on `http://127.0.0.1:8000`
+
+### Installation
+
+1. Install dependencies:
+```bash
+npm install
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+2. Configure environment variables:
+Create a `.env` file in the root directory:
+```env
+VITE_API_URL=http://127.0.0.1:8000/api
 ```
+
+3. Start the development server:
+```bash
+npm run dev
+```
+
+The application will be available at `http://localhost:5173`
+
+### Build for Production
+
+```bash
+npm run build
+```
+
+The production build will be in the `dist` folder.
+
+### Preview Production Build
+
+```bash
+npm run preview
+```
+
+## Project Structure
+
+```
+src/
+├── components/          # Reusable UI components
+│   ├── layout/         # Layout components (navbar, sidebar)
+│   ├── ui/             # UI components (buttons, cards, inputs)
+│   └── ProtectedRoute.jsx
+├── contexts/           # React contexts
+│   └── AuthContext.jsx # Authentication context
+├── pages/              # Application pages
+│   ├── auth/          # Login, Register
+│   ├── Dashboard/     # Dashboard page
+│   ├── Tickets/       # Ticket management pages
+│   ├── Jobs/          # Job/Call log pages
+│   ├── Profile/       # User profile page
+│   └── Settings/      # Settings page
+├── services/          # API service layer
+│   └── api.js         # API client and service functions
+├── utils/             # Utility functions
+│   ├── cn.js          # Class name utility
+│   └── formatters.js  # Data formatting utilities
+├── App.jsx            # Main app component with routing
+├── main.jsx           # Application entry point
+└── index.css          # Global styles with TailwindCSS
+
+```
+
+## Available Scripts
+
+- `npm run dev` - Start development server
+- `npm run build` - Build for production
+- `npm run preview` - Preview production build
+- `npm run lint` - Run ESLint
+
+## Color Theme
+
+The application uses a professional emerald green color palette:
+
+- **Primary**: Emerald green (#22c55e - #16a34a)
+- **Accent**: Seafoam green (#10b981 - #059669)
+- **Background**: Soft white with green tints
+- **Text**: Dark gray for optimal readability
+
+## Key Features Implementation
+
+### Authentication Flow
+- Login redirects to dashboard
+- Protected routes require authentication
+- Automatic token refresh
+- Logout clears all tokens and redirects to login
+
+### Role-Based Access
+- **User**: View and create tickets
+- **Technician**: View and update tickets/jobs
+- **Manager**: Full access to tickets and jobs
+- **Accounts**: Job management and exports
+- **Admin**: Full system access
+
+### API Integration
+- Centralized API service layer
+- Automatic JWT token handling
+- Request/response interceptors
+- Error handling and retry logic
+
+## Browser Support
+
+- Chrome (latest)
+- Firefox (latest)
+- Safari (latest)
+- Edge (latest)
+
+## Contributing
+
+This is a professional helpdesk system for Fiscal Support Services. Follow best practices and maintain code quality.
+
+## License
+
+Copyright © 2026 Fiscal Support Services. All rights reserved.

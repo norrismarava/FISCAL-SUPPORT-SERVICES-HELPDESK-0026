@@ -25,15 +25,17 @@ from .backlog import (
     clear_ticket_backlog,
     assign_waiting_ticket_to_technician,
 )
+from .triage import classify_ticket
+from automation.engine import process_workflow_rules
 
 from .models import (
-    ServiceType, SupportTicket, TicketComment, TicketAttachment, CannedResponse, TicketAuditLog
+    ServiceType, SupportTicket, TicketComment, TicketAttachment, CannedResponse, TicketAuditLog, Tag
 )
 from .serializers import (
     ServiceTypeSerializer, SupportTicketListSerializer, SupportTicketDetailSerializer,
     PublicTicketSubmissionSerializer, AuthenticatedTicketCreateSerializer,
     TicketUpdateSerializer, TicketCommentSerializer, TicketAttachmentSerializer,
-    CannedResponseSerializer, PublicTicketStatusSerializer
+    CannedResponseSerializer, PublicTicketStatusSerializer, TagSerializer
 )
 
 
@@ -280,12 +282,19 @@ class PublicTicketSubmissionView(generics.CreateAPIView):
     
     def perform_create(self, serializer):
         ticket = serializer.save()
+
+        # AI triage: auto-classify priority on public submissions
+        triage = classify_ticket(ticket.subject or '', ticket.message or '')
+        if triage['suggested_priority'] != 'medium' and ticket.priority == 'medium':
+            ticket.priority = triage['suggested_priority']
+            ticket.save(update_fields=['priority', 'updated_at'])
+
         _update_sla_state(ticket)
         _log_ticket_event(
             ticket=ticket,
             event_type='created',
             description='Ticket created via public submission.',
-            metadata={'public_submission': True},
+            metadata={'public_submission': True, 'triage': triage},
         )
         assigned_technician = self._auto_assign_ticket(ticket)
         
@@ -422,7 +431,8 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
         'status': ['exact'],
         'priority': ['exact'],
         'service_type': ['exact'],
-        'assigned_to': ['exact'],
+        'assigned_to': ['exact', 'isnull'],
+        'tags': ['exact'],
         'created_at': ['date__gte', 'date__lte'],
     }
     search_fields = [
@@ -545,6 +555,27 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
             raise PermissionDenied('Technicians are not allowed to create new tickets.')
 
         ticket = serializer.save()
+
+        # AI triage: auto-classify priority when submitted at default 'medium'
+        triage = classify_ticket(ticket.subject or '', ticket.message or '')
+        if triage['suggested_priority'] != 'medium' and ticket.priority == 'medium':
+            ticket.priority = triage['suggested_priority']
+            ticket.save(update_fields=['priority', 'updated_at'])
+        if triage['triage_notes']:
+            _log_ticket_event(
+                ticket=ticket,
+                user=self.request.user,
+                event_type='updated',
+                description='AI triage classification: ' + ' '.join(triage['triage_notes']),
+                metadata={'triage': triage},
+            )
+
+        # Fire workflow automation rules
+        try:
+            process_workflow_rules(ticket, 'ticket_created', actor=self.request.user)
+        except Exception:
+            pass
+
         client = get_or_create_client_for_email(
             email=ticket.email,
             full_name=ticket.contact_person or ticket.company_name,
@@ -660,6 +691,10 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
                 description=f'Status changed from {old_status} to {ticket.status}.',
                 metadata={'from': old_status, 'to': ticket.status},
             )
+            try:
+                process_workflow_rules(ticket, 'ticket_status_changed', actor=user)
+            except Exception:
+                pass
         if old_assigned_to_id != ticket.assigned_to_id:
             if ticket.assigned_to_id:
                 clear_ticket_backlog(ticket)
@@ -1026,6 +1061,71 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
         serializer = SupportTicketDetailSerializer(ticket, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    @action(detail=True, methods=['post'], url_path='set_tags')
+    def set_tags(self, request, pk=None):
+        """
+        Set (replace) the tags on a ticket.
+        Body: {"tag_ids": [1, 2, 3]}
+        """
+        if request.user.role not in ['admin', 'manager', 'technician']:
+            raise PermissionDenied('Insufficient permissions to tag tickets.')
+        ticket = self.get_object()
+        tag_ids = request.data.get('tag_ids', [])
+        tags = Tag.objects.filter(id__in=tag_ids)
+        ticket.tags.set(tags)
+        from .serializers import TagSerializer as _TagSerializer
+        return Response({'tags': _TagSerializer(ticket.tags.all(), many=True).data})
+
+    @action(detail=False, methods=['post'], url_path='bulk_action')
+    def bulk_action(self, request):
+        """
+        Bulk operations on multiple tickets.
+        Body: {"action": "status_change"|"assign"|"close", "ticket_ids": [...], "value": "..."}
+        """
+        if request.user.role not in ['admin', 'manager', 'technician']:
+            raise PermissionDenied('Insufficient permissions for bulk actions.')
+
+        action_type = request.data.get('action', '').strip()
+        ticket_ids = request.data.get('ticket_ids', [])
+        value = request.data.get('value')
+
+        if not ticket_ids or not action_type:
+            return Response({'error': 'action and ticket_ids are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        qs = self.get_queryset().filter(id__in=ticket_ids)
+        count = qs.count()
+        if count == 0:
+            return Response({'error': 'No matching tickets found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if action_type == 'status_change':
+            allowed = ['pending', 'open', 'solved', 'reopened', 'closed', 'unassigned']
+            if value not in allowed:
+                return Response({'error': f'Invalid status: {value}'}, status=status.HTTP_400_BAD_REQUEST)
+            qs.update(status=value, updated_at=timezone.now())
+
+        elif action_type == 'assign':
+            if value:
+                tech = User.objects.filter(id=value, role__in=['technician', 'admin', 'manager'], is_active=True).first()
+                if not tech:
+                    return Response({'error': 'Technician not found.'}, status=status.HTTP_400_BAD_REQUEST)
+                qs.update(assigned_to=tech, status='open', updated_at=timezone.now())
+            else:
+                qs.update(assigned_to=None, updated_at=timezone.now())
+
+        elif action_type == 'close':
+            qs.update(status='solved', solved_at=timezone.now(), updated_at=timezone.now())
+
+        elif action_type == 'delete':
+            if request.user.role != 'admin':
+                raise PermissionDenied('Only admins can bulk delete tickets.')
+            qs.delete()
+            return Response({'message': f'{count} ticket(s) deleted.'}, status=status.HTTP_200_OK)
+
+        else:
+            return Response({'error': f'Unknown action: {action_type}'}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({'message': f'{count} ticket(s) updated.', 'count': count}, status=status.HTTP_200_OK)
+
     @action(detail=True, methods=['post'])
     def merge(self, request, pk=None):
         """
@@ -1199,6 +1299,32 @@ class TicketCommentViewSet(viewsets.ModelViewSet):
                 category='ticket_feedback',
                 link=f'/tickets/{ticket.id}',
             )
+
+
+class TagViewSet(viewsets.ModelViewSet):
+    """CRUD for ticket tags. Create/edit/delete restricted to managers/admins."""
+    serializer_class = TagSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [SearchFilter]
+    search_fields = ['name', 'description']
+
+    def get_queryset(self):
+        return Tag.objects.all()
+
+    def perform_create(self, serializer):
+        if self.request.user.role not in ['admin', 'manager']:
+            raise PermissionDenied('Only managers and admins can create tags.')
+        serializer.save()
+
+    def perform_update(self, serializer):
+        if self.request.user.role not in ['admin', 'manager']:
+            raise PermissionDenied('Only managers and admins can edit tags.')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if self.request.user.role not in ['admin', 'manager']:
+            raise PermissionDenied('Only managers and admins can delete tags.')
+        instance.delete()
 
 
 class TicketAttachmentViewSet(viewsets.ModelViewSet):

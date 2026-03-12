@@ -397,3 +397,92 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
                 ]
                 if broadcast_notifications:
                     Notification.objects.bulk_create(broadcast_notifications)
+
+
+class ClientViewSet(viewsets.ModelViewSet):
+    """
+    CRUD for customer contacts (Client model).
+    Accessible to admin, manager, and accounts roles.
+    """
+    serializer_class = ClientDirectorySerializer
+    permission_classes = (IsAuthenticated,)
+
+    @action(detail=False, methods=['post'], url_path='toggle_duty')
+    def toggle_duty(self, request):
+        """
+        Agents toggle their own on-duty status.
+        POST /api/users/toggle_duty/   body: {"is_on_duty": true|false}
+        """
+        user = request.user
+        if user.role not in ['technician', 'admin', 'manager']:
+            raise PermissionDenied('Only technicians/admins/managers can change duty status.')
+        is_on_duty = request.data.get('is_on_duty')
+        if is_on_duty is None:
+            # Toggle if not provided explicitly
+            is_on_duty = not user.is_on_duty
+        else:
+            is_on_duty = bool(is_on_duty)
+        User.objects.filter(id=user.id).update(is_on_duty=is_on_duty)
+        status_label = 'ON DUTY' if is_on_duty else 'OFF DUTY'
+        return Response({'is_on_duty': is_on_duty, 'message': f'You are now {status_label}.'})
+
+    @action(detail=True, methods=['patch'], url_path='update_skills')
+    def update_skills(self, request, pk=None):
+        """
+        Admin/manager update a technician's skills list.
+        PATCH /api/users/{id}/update_skills/   body: {"skills": ["networking", "printers"]}
+        """
+        if request.user.role not in ['admin', 'manager']:
+            raise PermissionDenied('Only admin or manager can update skills.')
+        target = User.objects.filter(id=pk).first()
+        if not target:
+            return Response({'error': 'User not found.'}, status=404)
+        skills = request.data.get('skills', [])
+        if not isinstance(skills, list):
+            return Response({'error': 'skills must be a list.'}, status=400)
+        target.skills = [str(s).strip().lower() for s in skills if str(s).strip()]
+        max_tickets = request.data.get('max_tickets')
+        max_jobs = request.data.get('max_jobs')
+        if max_tickets is not None:
+            target.max_tickets = int(max_tickets) if max_tickets else None
+        if max_jobs is not None:
+            target.max_jobs = int(max_jobs) if max_jobs else None
+        target.save(update_fields=['skills', 'max_tickets', 'max_jobs', 'updated_at'])
+        from .serializers import UserSerializer
+        return Response(UserSerializer(target).data)
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.role not in ['admin', 'manager', 'accounts']:
+            raise PermissionDenied('Only admin, manager, or accounts users can access contacts.')
+        qs = Client.objects.all().order_by('-created_at')
+        search = self.request.query_params.get('search', '').strip()
+        if search:
+            qs = qs.filter(
+                models.Q(full_name__icontains=search) |
+                models.Q(email__icontains=search) |
+                models.Q(phone__icontains=search) |
+                models.Q(company_name__icontains=search)
+            )
+        is_active = self.request.query_params.get('is_active')
+        if is_active is not None:
+            qs = qs.filter(is_active=is_active in ('true', '1', 'True'))
+        return qs
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.role not in ['admin', 'manager', 'accounts']:
+            raise PermissionDenied('Only admin, manager, or accounts users can create contacts.')
+        serializer.save()
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        if user.role not in ['admin', 'manager', 'accounts']:
+            raise PermissionDenied('Only admin, manager, or accounts users can update contacts.')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        user = self.request.user
+        if user.role not in ['admin', 'manager']:
+            raise PermissionDenied('Only admin or manager can delete contacts.')
+        instance.delete()

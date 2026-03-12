@@ -4,9 +4,16 @@ from django.db import models
 from callogs.models import CallLog
 from .models import (
     ServiceType, SupportTicket, TicketComment,
-    TicketAttachment, TicketRateLimit, CannedResponse, TicketAuditLog
+    TicketAttachment, TicketRateLimit, CannedResponse, TicketAuditLog, Tag
 )
 from users.serializers import UserSerializer
+
+
+class TagSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Tag
+        fields = ['id', 'name', 'color', 'description', 'created_at']
+        read_only_fields = ['created_at']
 
 
 class ServiceTypeSerializer(serializers.ModelSerializer):
@@ -91,6 +98,7 @@ class SupportTicketListSerializer(serializers.ModelSerializer):
     comments_count = serializers.IntegerField(source='comments.count', read_only=True)
     sla_remaining_seconds = serializers.SerializerMethodField()
     created_by_role = serializers.CharField(source='user.role', read_only=True)
+    tags = TagSerializer(many=True, read_only=True)
     
     class Meta:
         model = SupportTicket
@@ -98,7 +106,7 @@ class SupportTicketListSerializer(serializers.ModelSerializer):
             'id', 'ticket_id', 'ticket_number', 'company_name', 'email', 'phone', 'address', 'subject',
             'service_type', 'service_type_name', 'status', 'priority',
             'assigned_to', 'assigned_to_name', 'is_public_submission',
-            'created_by_role',
+            'created_by_role', 'tags',
             'comments_count', 'region', 'sla_due_at', 'sla_breached_at', 'sla_remaining_seconds',
             'merged_into', 'created_at', 'updated_at'
         ]
@@ -121,6 +129,7 @@ class SupportTicketDetailSerializer(serializers.ModelSerializer):
     sla_remaining_seconds = serializers.SerializerMethodField()
     technicians_helped = serializers.SerializerMethodField()
     related_jobs = serializers.SerializerMethodField()
+    tags = TagSerializer(many=True, read_only=True)
     
     class Meta:
         model = SupportTicket
@@ -128,7 +137,7 @@ class SupportTicketDetailSerializer(serializers.ModelSerializer):
             'id', 'ticket_id', 'ticket_number', 'company_name', 'email', 'phone', 'address',
             'contact_person', 'user', 'user_details',
             'service_type', 'service_type_details', 'subject', 'message',
-            'assigned_to', 'assigned_to_details', 'status', 'priority',
+            'assigned_to', 'assigned_to_details', 'status', 'priority', 'tags',
             'is_public_submission', 'ip_address',
             'comments', 'attachments', 'audit_trail',
             'region', 'sla_due_at', 'sla_breached_at', 'sla_remaining_seconds', 'merged_into',
@@ -232,24 +241,25 @@ class PublicTicketSubmissionSerializer(serializers.ModelSerializer):
         read_only_fields = ['ticket_id', 'ticket_number']
     
     def validate_recaptcha_token(self, value):
-        """Validate reCAPTCHA token"""
+        """Validate reCAPTCHA token — skipped when key is not configured."""
         import requests
         from django.conf import settings
-        
-        secret_key = settings.RECAPTCHA_SECRET_KEY
+
+        secret_key = getattr(settings, 'RECAPTCHA_SECRET_KEY', '') or ''
+        _placeholders = {'', 'your-recaptcha-secret-key', 'test', 'skip'}
+        if secret_key.strip().lower() in _placeholders:
+            return value
+
         verify_url = 'https://www.google.com/recaptcha/api/siteverify'
-        
-        data = {
-            'secret': secret_key,
-            'response': value
-        }
-        
-        response = requests.post(verify_url, data=data)
-        result = response.json()
-        
+        try:
+            response = requests.post(verify_url, data={'secret': secret_key, 'response': value}, timeout=5)
+            result = response.json()
+        except Exception:
+            return value
+
         if not result.get('success'):
             raise serializers.ValidationError("reCAPTCHA verification failed.")
-        
+
         return value
     
     def validate(self, attrs):

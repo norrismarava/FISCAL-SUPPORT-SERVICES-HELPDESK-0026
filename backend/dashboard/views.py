@@ -20,8 +20,8 @@ import logging
 from tickets.models import SupportTicket, ServiceType
 from callogs.models import CallLog
 from users.models import User
-from .models import ReportSchedule
-from .serializers import ReportScheduleSerializer
+from .models import ReportSchedule, RoutingRule
+from .serializers import ReportScheduleSerializer, RoutingRuleSerializer
 from .permissions import IsReportAuthorized
 from .reporting import send_report, build_report_payload, report_as_csv, report_as_pdf, report_as_xlsx
 from .tasks import send_report_now
@@ -881,4 +881,28 @@ class ReportScheduleViewSet(viewsets.ModelViewSet):
                     {'error': f'Failed to run report: {str(sync_exc)}'},
                     status=500
                 )
+
+
+class RoutingRuleViewSet(viewsets.ModelViewSet):
+    serializer_class = RoutingRuleSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        try:
+            return RoutingRule.objects.all()
+        except (OperationalError, ProgrammingError):
+            return RoutingRule.objects.none()
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+    @action(detail=False, methods=['post'])
+    def test(self, request):
+        rule_type = request.data.get('rule_type')
+        match_value = request.data.get('match_value', '').lower()
+        test_value = request.data.get('test_value', '').lower()
+        if not match_value or not test_value:
+            return Response({'matches': False, 'reason': 'Missing match_value or test_value'})
+        matches = match_value in test_value
+        return Response({'matches': matches, 'rule_type': rule_type, 'match_value': match_value, 'test_value': test_value})
 

@@ -79,6 +79,7 @@ class SupportTicket(models.Model):
         limit_choices_to={'role__in': ['technician', 'manager', 'admin']}
     )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    tags = models.ManyToManyField('Tag', blank=True, related_name='tickets')
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default='medium')
     merged_into = models.ForeignKey(
         'self',
@@ -187,6 +188,20 @@ class TicketRateLimit(models.Model):
             models.Index(fields=['ip_address', 'last_submission']),
             models.Index(fields=['email', 'last_submission']),
         ]
+
+
+class Tag(models.Model):
+    """Coloured label tags for ticket classification."""
+    name = models.CharField(max_length=60, unique=True)
+    color = models.CharField(max_length=7, default='#16a34a')  # hex colour
+    description = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        ordering = ['name']
 
 
 class CannedResponse(models.Model):

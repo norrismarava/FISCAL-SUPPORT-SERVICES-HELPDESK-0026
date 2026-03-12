@@ -10,6 +10,8 @@ router.register(r'faq/categories', views.FAQCategoryViewSet, basename='faq-categ
 router.register(r'faq', views.FAQViewSet, basename='faq')
 router.register(r'services', views.ServiceViewSet, basename='service')
 router.register(r'announcements', views.AnnouncementViewSet, basename='announcement')
+router.register(r'forum/categories', views.ForumCategoryViewSet, basename='forum-category')
+router.register(r'forum/topics', views.ForumTopicViewSet, basename='forum-topic')
 
 # Nested router for service resources
 service_router = routers.NestedDefaultRouter(router, r'services', lookup='service')

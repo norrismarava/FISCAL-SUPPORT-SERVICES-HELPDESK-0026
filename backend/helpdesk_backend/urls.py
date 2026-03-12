@@ -31,6 +31,15 @@ urlpatterns = [
     
     # Dashboard
     path('api/dashboard/', include('dashboard.urls')),
+
+    # Quotations
+    path('api/quotations/', include('quotations.urls')),
+
+    # Audit Trail
+    path('api/audit/', include('audit.urls')),
+
+    # Workflow Automation
+    path('api/automation/', include('automation.urls')),
     # Fallback direct route for report export (guards against include/cache routing issues)
     path('api/dashboard/reports/export/', dashboard_views.export_report, name='dashboard-export-report-direct'),
     path('api/dashboard/export/', dashboard_views.export_report, name='dashboard-export-report-alias'),

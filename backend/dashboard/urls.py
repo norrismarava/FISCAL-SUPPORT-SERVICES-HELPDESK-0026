@@ -4,6 +4,7 @@ from . import views
 
 router = DefaultRouter()
 router.register(r'report-schedules', views.ReportScheduleViewSet, basename='report-schedule')
+router.register(r'routing-rules', views.RoutingRuleViewSet, basename='routing-rule')
 
 urlpatterns = [
     path('stats/', views.dashboard_stats, name='dashboard-stats'),

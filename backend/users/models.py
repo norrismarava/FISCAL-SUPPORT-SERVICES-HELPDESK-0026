@@ -36,6 +36,22 @@ class User(AbstractUser):
         related_name='activated_users'
     )
     
+    # Two-Factor Authentication
+    totp_secret = models.CharField(max_length=64, blank=True, default='')
+    totp_enabled = models.BooleanField(default=False)
+
+    # Skills & Availability (for skills-based routing)
+    skills = models.JSONField(default=list, blank=True,
+        help_text='List of skill tags e.g. ["networking","printers","sage_pastel"]')
+    is_on_duty = models.BooleanField(default=True,
+        help_text='Agent manually marks themselves on/off duty for auto-assignment')
+
+    # Per-agent workload caps (None = fall back to global settings)
+    max_tickets = models.PositiveIntegerField(null=True, blank=True,
+        help_text='Override global AUTO_ASSIGN_MAX_OPEN_TICKETS for this agent')
+    max_jobs = models.PositiveIntegerField(null=True, blank=True,
+        help_text='Override global AUTO_ASSIGN_MAX_OPEN_JOBS for this agent')
+
     # Preferences
     preferences = models.JSONField(default=dict, blank=True)
     
@@ -133,6 +149,20 @@ class Client(models.Model):
     address = models.TextField(blank=True)
     company_name = models.CharField(max_length=255, blank=True)
     is_active = models.BooleanField(default=True)
+
+    # VIP client fields
+    is_vip = models.BooleanField(default=False, db_index=True,
+        help_text='VIP clients get priority routing and skip standard queues')
+    vip_tier = models.CharField(max_length=20, blank=True, default='',
+        choices=[('bronze','Bronze'),('silver','Silver'),('gold','Gold'),('platinum','Platinum')],
+        help_text='VIP service tier')
+    account_manager = models.ForeignKey(
+        'User', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='managed_clients',
+        limit_choices_to={'role__in': ['manager', 'admin', 'accounts']},
+        help_text='Dedicated account manager for this client',
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
