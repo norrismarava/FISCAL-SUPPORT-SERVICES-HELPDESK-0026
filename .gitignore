@@ -36,11 +36,18 @@ dist-ssr/
 *.tsbuildinfo
 
 # ── Secrets & credentials ────────────────────────────────────────────────────
+.env
+*.env
 backend/.env
 frontend/.env
 *.pem
 *.key
 *.cert
+
+# ── Sensitive data files ─────────────────────────────────────────────────────
+temp_passwords.csv
+*.rar
+*.zip
 
 # ── Editor / OS ──────────────────────────────────────────────────────────────
 .vscode/
@@ -51,9 +58,6 @@ Thumbs.db
 .DS_Store
 
 # ── Misc ─────────────────────────────────────────────────────────────────────
-temp_passwords.csv
-*.csv
 coverage/
 .pytest_cache/
 .mypy_cache/
-
