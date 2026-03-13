@@ -22,32 +22,35 @@ const PIE_COLORS     = ['#16a34a', '#059669', '#10b981', '#34d399', '#6ee7b7', '
 /* ─── Shared sub-components ─────────────────────────────────────────── */
 const StatCard = ({ title, value, sub, icon: Icon, accentColor = '#16a34a', badge, to, progress }) => {
   const inner = (
-    <div className="group relative bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 p-5 overflow-hidden">
+    <div className="card-shine group relative bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 ease-out p-5 overflow-hidden">
+      {/* Subtle radial glow */}
+      <div className="absolute inset-0 pointer-events-none rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+        style={{ background: `radial-gradient(circle at 90% 10%, ${accentColor}09, transparent 60%)` }} />
       <div className="flex items-start justify-between mb-4">
-        <div className="w-11 h-11 rounded-2xl flex items-center justify-center"
+        <div className="w-11 h-11 rounded-2xl flex items-center justify-center transition-transform duration-200 group-hover:scale-110"
           style={{ background: `${accentColor}14` }}>
           <Icon size={20} style={{ color: accentColor }} />
         </div>
         {badge && (
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-100">
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-100 animate-bounce-in">
             {badge}
           </span>
         )}
       </div>
-      <p className="text-[1.85rem] font-black text-gray-900 tabular-nums leading-none">{value ?? '—'}</p>
+      <p className="num-counter text-[1.85rem] font-black text-gray-900 tabular-nums leading-none">{value ?? '—'}</p>
       <p className="text-xs font-medium text-gray-500 mt-1.5">{title}</p>
       {sub && <p className="text-[11px] text-gray-400 mt-1">{sub}</p>}
       {progress !== undefined && (
         <div className="mt-4">
-          <div className="h-1 bg-gray-100 rounded-full overflow-hidden">
-            <div className="h-1 rounded-full transition-all duration-700"
-              style={{ width: `${Math.min(100, progress)}%`, background: accentColor }} />
+          <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+            <div className="h-1.5 rounded-full sla-bar-fill"
+              style={{ width: `${Math.min(100, progress)}%`, background: `linear-gradient(90deg, ${accentColor}cc, ${accentColor})` }} />
           </div>
         </div>
       )}
       {/* Bottom accent line */}
-      <div className="absolute bottom-0 left-0 right-0 h-[3px] rounded-b-2xl opacity-0 group-hover:opacity-100 transition-opacity"
-        style={{ background: `linear-gradient(90deg, ${accentColor}, transparent)` }} />
+      <div className="absolute bottom-0 left-0 right-0 h-[3px] rounded-b-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+        style={{ background: `linear-gradient(90deg, ${accentColor}, ${accentColor}40, transparent)` }} />
     </div>
   );
   return to ? <Link to={to} className="block">{inner}</Link> : inner;
@@ -183,27 +186,38 @@ export const DashboardPage = () => {
     <div className="space-y-6 animate-fade-in">
 
       {/* ── Greeting Banner ───────────────────────────────────────────── */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div>
-            <p className="text-sm text-gray-400 mb-1">{greeting},</p>
-            <h1 className="text-2xl font-black text-gray-900 tracking-tight">
+      <div className="relative bg-white rounded-2xl border border-gray-100 shadow-sm p-6 overflow-hidden">
+        {/* Subtle decorative gradient */}
+        <div className="absolute inset-0 pointer-events-none"
+          style={{ background: 'radial-gradient(ellipse 60% 80% at 0% 50%, rgba(34,197,94,0.05), transparent)' }} />
+        <div className="absolute right-6 top-1/2 -translate-y-1/2 w-24 h-24 rounded-full opacity-[0.06] pointer-events-none"
+          style={{ background: 'radial-gradient(circle, #16a34a, transparent)' }} />
+        <div className="relative flex items-center justify-between flex-wrap gap-4">
+          <div className="animate-fade-in">
+            <p className="text-sm text-gray-400 mb-0.5 flex items-center gap-1.5">
+              <span>{greeting},</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-50 text-green-700 text-[10px] font-bold border border-green-100/80 capitalize">{user?.role}</span>
+            </p>
+            <h1 className="text-2xl font-black tracking-tight" style={{ background: 'linear-gradient(135deg, #111827 60%, #16a34a)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text' }}>
               Hi {user?.first_name}!
             </h1>
-            <p className="text-sm text-gray-400 mt-1">
+            <p className="text-xs text-gray-400 mt-1">
               {new Date().toLocaleDateString('en-GB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-              <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-50 text-green-700 text-[11px] font-semibold border border-green-100 capitalize">{user?.role}</span>
             </p>
           </div>
           <div className="flex items-center gap-2">
             {['today','week','month','year'].map((p) => (
               <button key={p} onClick={() => setPeriod(p)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${period===p ? 'bg-green-600 text-white shadow-sm' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 ${
+                  period===p
+                    ? 'bg-green-600 text-white shadow-md shadow-green-200 scale-105'
+                    : 'bg-gray-100 text-gray-500 hover:bg-gray-200 hover:scale-105'
+                }`}>
                 {p === 'today' ? 'Today' : p === 'week' ? '7 days' : p === 'month' ? '30 days' : 'Year'}
               </button>
             ))}
             <button onClick={() => load(period, true)} title="Refresh"
-              className={`w-8 h-8 rounded-xl bg-gray-100 text-gray-500 hover:bg-gray-200 flex items-center justify-center transition-all ${refreshing ? 'animate-spin' : ''}`}>
+              className={`w-8 h-8 rounded-xl bg-gray-100 text-gray-500 hover:bg-green-50 hover:text-green-600 flex items-center justify-center transition-all duration-200 hover:scale-110 ${refreshing ? 'animate-spin' : ''}`}>
               <RefreshCw size={14} />
             </button>
           </div>
@@ -211,7 +225,7 @@ export const DashboardPage = () => {
       </div>
 
       {/* ── Primary KPI Row ───────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="stagger-children grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title={isTechnician ? 'My Tickets' : 'Total Tickets'}
           value={ts.total_all}
@@ -241,7 +255,7 @@ export const DashboardPage = () => {
 
       {/* ── Secondary KPI Row (admin/manager) ────────────────────────── */}
       {isAdminOrManager && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="stagger-children grid grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard title="Urgent Tickets" value={ts.urgent_count || 0}
             badge={ts.urgent_count > 0 ? 'Attention' : null}
             icon={Flame} accentColor="#ef4444" to="/tickets?priority=urgent" />

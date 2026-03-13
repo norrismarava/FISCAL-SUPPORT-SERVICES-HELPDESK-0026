@@ -21,26 +21,27 @@ const NavItem = ({ path, label, icon: Icon, badge, isActive, collapsed }) => (
     to={path}
     title={collapsed ? label : undefined}
     className={`
-      relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150
+      relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium
+      transition-all duration-200 ease-out
       ${isActive
-        ? 'bg-green-50 text-green-700 font-semibold'
-        : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'
+        ? 'bg-green-50 text-green-700 font-semibold shadow-[0_1px_6px_rgba(34,197,94,0.15)]'
+        : 'text-gray-500 hover:bg-gray-50/80 hover:text-gray-800 hover:translate-x-0.5'
       }
       ${collapsed ? 'justify-center px-2.5' : ''}
     `}
   >
     {isActive && (
-      <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 rounded-r-full bg-green-500" />
+      <span className="nav-active-bar absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-6 rounded-r-full bg-gradient-to-b from-green-400 to-green-600" />
     )}
-    <Icon size={16} className={`flex-shrink-0 ${isActive ? 'text-green-600' : ''}`} />
+    <Icon size={16} className={`flex-shrink-0 transition-transform duration-200 ${isActive ? 'text-green-600 scale-110' : 'group-hover:scale-110'}`} />
     {!collapsed && <span className="flex-1 truncate">{label}</span>}
     {!collapsed && badge > 0 && (
-      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-500 text-white leading-none">
+      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-500 text-white leading-none animate-bounce-in">
         {badge > 99 ? '99+' : badge}
       </span>
     )}
     {collapsed && badge > 0 && (
-      <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-red-500" />
+      <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-red-500 animate-ping" />
     )}
   </Link>
 );
@@ -69,25 +70,25 @@ const NavGroup = ({ label, icon: Icon, children, collapsed, basePath }) => {
   useEffect(() => { if (isAnyChildActive) setOpen(true); }, [isAnyChildActive]);
   if (collapsed) {
     return (
-      <Link to={basePath} title={label} className={`relative flex items-center justify-center px-2.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-        isAnyChildActive ? 'bg-green-50 text-green-600' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'
+      <Link to={basePath} title={label} className={`relative flex items-center justify-center px-2.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ease-out ${
+        isAnyChildActive ? 'bg-green-50 text-green-600 shadow-[0_1px_6px_rgba(34,197,94,0.15)]' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'
       }`}>
-        {isAnyChildActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 rounded-r-full bg-green-500" />}
+        {isAnyChildActive && <span className="nav-active-bar absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-6 rounded-r-full bg-gradient-to-b from-green-400 to-green-600" />}
         <Icon size={16} className="flex-shrink-0" />
       </Link>
     );
   }
   return (
     <div>
-      <button onClick={() => setOpen((o) => !o)} className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-        isAnyChildActive ? 'text-green-700 font-semibold' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'
+      <button onClick={() => setOpen((o) => !o)} className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ease-out ${
+        isAnyChildActive ? 'text-green-700 font-semibold' : 'text-gray-500 hover:bg-gray-50/80 hover:text-gray-800 hover:translate-x-0.5'
       }`}>
-        {isAnyChildActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 rounded-r-full bg-green-500" />}
-        <Icon size={16} className={`flex-shrink-0 ${isAnyChildActive ? 'text-green-600' : ''}`} />
+        {isAnyChildActive && <span className="nav-active-bar absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-6 rounded-r-full bg-gradient-to-b from-green-400 to-green-600" />}
+        <Icon size={16} className={`flex-shrink-0 transition-transform duration-200 ${isAnyChildActive ? 'text-green-600 scale-110' : ''}`} />
         <span className="flex-1 text-left truncate">{label}</span>
-        <ChevronDown size={13} className={`text-gray-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown size={13} className={`text-gray-400 transition-transform duration-300 ease-out ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && <div className="mt-0.5 space-y-0.5">{children}</div>}
+      {open && <div className="mt-0.5 space-y-0.5 animate-slide-down">{children}</div>}
     </div>
   );
 };
@@ -343,7 +344,7 @@ export const Layout = () => {
 
         {/* User quick-card */}
         {!collapsed && (
-          <div className="mx-3 mt-4 mb-1 flex items-center gap-2.5 p-2.5 rounded-xl bg-gray-50">
+          <div className="mx-3 mt-4 mb-1 flex items-center gap-2.5 p-2.5 rounded-xl bg-gradient-to-r from-gray-50 to-green-50/30 border border-gray-100/80 hover:border-green-100 transition-all duration-200">
             <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-sm flex-shrink-0"
               style={{ background: 'linear-gradient(135deg,#16a34a,#059669)' }}>
               {userInitials || <User size={12} />}
@@ -468,7 +469,7 @@ export const Layout = () => {
 
             {/* Command palette trigger */}
             <button onClick={() => setCmdOpen(true)}
-              className="hidden md:flex items-center gap-2 px-3.5 py-2 text-sm text-gray-400 bg-gray-50 border border-gray-200 rounded-xl hover:border-green-300 hover:text-gray-600 transition-all">
+              className="topbar-search hidden md:flex items-center gap-2 px-3.5 py-2 text-sm text-gray-400 bg-gray-50 border border-gray-200 rounded-xl hover:border-green-300 hover:bg-white hover:text-gray-600 transition-all duration-200">
               <Search size={14} />
               <span className="text-xs">Search…</span>
               <kbd className="flex items-center gap-0.5 text-[10px] font-medium text-gray-400 bg-white border border-gray-200 rounded px-1.5 py-0.5">
@@ -490,7 +491,7 @@ export const Layout = () => {
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 top-full mt-2 w-96 rounded-2xl overflow-hidden z-50 bg-white border border-gray-100 shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
+                <div className="animate-dropdown absolute right-0 top-full mt-2 w-96 rounded-2xl overflow-hidden z-50 bg-white border border-gray-100 shadow-[0_16px_48px_rgba(0,0,0,0.14)]">
                   <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
                     <div className="flex items-center gap-2">
                       <h3 className="font-bold text-gray-900 text-sm">Notifications</h3>
@@ -565,7 +566,7 @@ export const Layout = () => {
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-52 rounded-2xl overflow-hidden z-50 bg-white border border-gray-100 shadow-[0_12px_40px_rgba(0,0,0,0.1)]">
+                <div className="animate-dropdown absolute right-0 top-full mt-2 w-52 rounded-2xl overflow-hidden z-50 bg-white border border-gray-100 shadow-[0_16px_48px_rgba(0,0,0,0.12)]">
                   <div className="px-4 py-3 border-b border-gray-100">
                     <p className="text-sm font-semibold text-gray-900">{user?.first_name} {user?.last_name}</p>
                     <p className="text-xs text-gray-400">{user?.email}</p>
@@ -595,7 +596,7 @@ export const Layout = () => {
 
         {/* ── Page Content ─────────────────────────────────────────────────── */}
         <main className="flex-1 p-6 overflow-auto">
-          <div className="page-enter">
+          <div key={location.pathname} className="animate-page-enter">
             <Outlet />
           </div>
         </main>
@@ -629,10 +630,11 @@ const QuickActionFAB = ({ navigate }) => {
       <div className={`flex flex-col items-end gap-2 transition-all duration-200 ${
         open ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-4 pointer-events-none'
       }`}>
-        {actions.map(({ Icon, label, path, color, shadow, onClick }) => (
+        {actions.map(({ Icon, label, path, color, shadow, onClick }, idx) => (
           <button key={label}
             onClick={() => { setOpen(false); onClick ? onClick() : navigate(path); }}
-            className={`flex items-center gap-2.5 pl-3 pr-4 py-2 rounded-full text-white text-xs font-bold shadow-lg ${color} ${shadow} transition-all hover:scale-105 active:scale-95`}>
+            style={{ animationDelay: `${idx * 60}ms` }}
+            className={`animate-slide-in-right flex items-center gap-2.5 pl-3 pr-4 py-2 rounded-full text-white text-xs font-bold shadow-lg ${color} ${shadow} transition-all hover:scale-105 hover:-translate-y-0.5 active:scale-95`}>
             <div className="w-5 h-5 flex items-center justify-center">
               <Icon size={13} />
             </div>
@@ -644,7 +646,7 @@ const QuickActionFAB = ({ navigate }) => {
       {/* Main FAB */}
       <button
         onClick={() => setOpen((o) => !o)}
-        className={`w-12 h-12 rounded-full bg-green-600 hover:bg-green-700 text-white shadow-lg shadow-green-300 flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${
+        className={`w-12 h-12 rounded-full text-white shadow-lg shadow-green-300/60 flex items-center justify-center transition-all duration-300 ease-out hover:scale-110 hover:shadow-xl active:scale-95 btn-gradient-animated ${
           open ? 'rotate-45' : 'rotate-0'
         }`}
         title="Quick actions">

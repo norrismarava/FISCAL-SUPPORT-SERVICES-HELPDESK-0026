@@ -64,9 +64,9 @@ export const StatCard = ({
   title, value, sub, icon: Icon, iconBg, trend, trendLabel, badge, children, className,
 }) => (
   <div className={cn(
-    'relative bg-white/80 backdrop-blur-xl rounded-2xl border border-white/70 p-5',
-    'shadow-[0_4px_24px_rgba(0,0,0,0.07)] hover:shadow-[0_8px_40px_rgba(0,0,0,0.11)]',
-    'hover:border-green-200/50 hover:-translate-y-0.5 transition-all duration-300 overflow-hidden',
+    'card-shine group relative bg-white/80 backdrop-blur-xl rounded-2xl border border-white/70 p-5',
+    'shadow-[0_4px_24px_rgba(0,0,0,0.07)] hover:shadow-[0_12px_48px_rgba(0,0,0,0.12)]',
+    'hover:border-green-200/50 hover:-translate-y-1 transition-all duration-300 ease-out overflow-hidden',
     className,
   )}>
     {/* Subtle corner glow */}

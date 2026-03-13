@@ -850,3 +850,391 @@
   background: radial-gradient(ellipse 80% 60% at 50% 100%, rgba(22,163,74,0.18) 0%, transparent 70%);
   pointer-events: none;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   WORLD-CLASS UI/UX ENHANCEMENT LAYER
+   Premium animations, micro-interactions, transitions & motion design
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ─── New Keyframes ──────────────────────────────────────────────────────── */
+
+@keyframes dropdownIn {
+  from { opacity: 0; transform: scale(0.94) translateY(-10px); }
+  to   { opacity: 1; transform: scale(1)    translateY(0);    }
+}
+
+@keyframes slideDownFade {
+  from { opacity: 0; transform: translateY(-12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.90); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes bounceIn {
+  0%   { opacity: 0; transform: scale(0.80) translateY(10px); }
+  55%  { opacity: 1; transform: scale(1.04) translateY(-2px); }
+  80%  { transform: scale(0.98) translateY(1px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(24px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes fadeInScale {
+  from { opacity: 0; transform: scale(0.96) translateY(12px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.990);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes gradientShift {
+  0%   { background-position: 0%   50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0%   50%; }
+}
+
+@keyframes gradientX {
+  0%,100% { background-position: 0%   50%; }
+  50%     { background-position: 100% 50%; }
+}
+
+@keyframes pulseGlow {
+  0%,100% { box-shadow: 0 0  0px 0px rgba(34,197,94,0.00); }
+  50%     { box-shadow: 0 0 28px 6px rgba(34,197,94,0.18); }
+}
+
+@keyframes notifPop {
+  0%   { transform: scale(1)    rotate(0deg);   }
+  30%  { transform: scale(1.45) rotate(-10deg); }
+  60%  { transform: scale(0.90) rotate(5deg);   }
+  100% { transform: scale(1)    rotate(0deg);   }
+}
+
+@keyframes countUp {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes shinePass {
+  0%   { left: -100%; }
+  100% { left: 200%; }
+}
+
+@keyframes orbFloat {
+  0%,100% { transform: translate(0px, 0px)   scale(1.00); }
+  33%     { transform: translate(14px,-10px) scale(1.03); }
+  66%     { transform: translate(-10px,12px) scale(0.97); }
+}
+
+@keyframes borderGlow {
+  0%,100% { border-color: rgba(34,197,94,0.15); box-shadow: none; }
+  50%     { border-color: rgba(34,197,94,0.50); box-shadow: 0 0 0 3px rgba(34,197,94,0.10); }
+}
+
+@keyframes lineGrow {
+  from { transform: scaleX(0); transform-origin: left center; }
+  to   { transform: scaleX(1); transform-origin: left center; }
+}
+
+@keyframes meshMove {
+  0%   { background-position: 20% 10%, 80% 80%, 50% 50%; }
+  50%  { background-position: 24% 8%,  78% 83%, 52% 47%; }
+  100% { background-position: 20% 10%, 80% 80%, 50% 50%; }
+}
+
+@keyframes ringExpand {
+  0%   { box-shadow: 0 0 0 0   rgba(34,197,94,0.45); opacity: 1; }
+  100% { box-shadow: 0 0 0 12px rgba(34,197,94,0.00); opacity: 0; }
+}
+
+@keyframes indicatorIn {
+  from { transform: translateY(-50%) scaleY(0); }
+  to   { transform: translateY(-50%) scaleY(1); }
+}
+
+/* ─── Animation Utility Classes ─────────────────────────────────────────── */
+
+.animate-dropdown       { animation: dropdownIn  0.22s cubic-bezier(0.16,1,0.3,1) both; }
+.animate-slide-down     { animation: slideDownFade 0.25s cubic-bezier(0.16,1,0.3,1) both; }
+.animate-scale-in       { animation: scaleIn      0.20s cubic-bezier(0.16,1,0.3,1) both; }
+.animate-bounce-in      { animation: bounceIn     0.45s cubic-bezier(0.34,1.56,0.64,1) both; }
+.animate-slide-in-right { animation: slideInRight 0.30s cubic-bezier(0.16,1,0.3,1) both; }
+.animate-fade-in-scale  { animation: fadeInScale  0.38s cubic-bezier(0.16,1,0.3,1) both; }
+.animate-page-enter     { animation: pageEnter    0.44s cubic-bezier(0.16,1,0.3,1) both; }
+.animate-count-up       { animation: countUp      0.50s cubic-bezier(0.34,1.56,0.64,1) both; }
+.animate-notif-pop      { animation: notifPop     0.40s cubic-bezier(0.34,1.56,0.64,1); }
+.animate-pulse-glow     { animation: pulseGlow    2.20s ease-in-out infinite; }
+.animate-gradient-x     { background-size: 200% 200%; animation: gradientX 3s ease infinite; }
+.animate-orb-float      { animation: orbFloat     8.0s ease-in-out infinite; }
+.animate-border-glow    { animation: borderGlow   2.50s ease-in-out infinite; }
+.animate-line-grow      { animation: lineGrow     0.60s cubic-bezier(0.16,1,0.3,1) both; }
+.animate-ring-expand    { animation: ringExpand   0.50s cubic-bezier(0.16,1,0.3,1) forwards; }
+.animate-gradient-shift {
+  background-size: 300% 300%;
+  animation: gradientShift 4s ease infinite;
+}
+
+/* ─── Page Enter Override (more dramatic than old .page-enter) ─────────── */
+.page-enter {
+  animation: pageEnter 0.44s cubic-bezier(0.16,1,0.3,1) both;
+}
+
+/* ─── Animated mesh background ─────────────────────────────────────────── */
+body::before {
+  animation: meshMove 16s ease-in-out infinite;
+}
+
+/* ─── Card Shine / Glimmer Sweep ────────────────────────────────────────── */
+.card-shine {
+  position: relative;
+  overflow: hidden;
+}
+.card-shine::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 55%;
+  height: 100%;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(255,255,255,0.22) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  pointer-events: none;
+  opacity: 0;
+  transition: left 0s, opacity 0.15s;
+}
+.card-shine:hover::after {
+  left: 160%;
+  opacity: 1;
+  transition: left 0.65s cubic-bezier(0.4,0,0.2,1), opacity 0.15s;
+}
+
+/* ─── Premium Stat Card ─────────────────────────────────────────────────── */
+.stat-card-premium {
+  background: rgba(255,255,255,0.90);
+  backdrop-filter: blur(20px) saturate(1.8);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  border: 1px solid rgba(255,255,255,0.72);
+  border-radius: var(--radius-card);
+  padding: 1.4rem;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.07);
+  transition: all 0.38s cubic-bezier(0.16,1,0.3,1);
+  position: relative;
+  overflow: hidden;
+}
+.stat-card-premium::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 90% 10%, rgba(34,197,94,0.07), transparent 55%);
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.stat-card-premium:hover {
+  transform: translateY(-5px) scale(1.012);
+  box-shadow: 0 20px 56px rgba(0,0,0,0.11), 0 0 0 1px rgba(34,197,94,0.12);
+  border-color: rgba(34,197,94,0.20);
+}
+
+/* ─── Animated Gradient Button ──────────────────────────────────────────── */
+.btn-gradient-animated {
+  background: linear-gradient(135deg, #16a34a 0%, #059669 33%, #10b981 66%, #16a34a 100%);
+  background-size: 300% 300%;
+  animation: gradientShift 4s ease infinite;
+  color: white;
+  font-weight: 700;
+  transition: transform 0.22s cubic-bezier(0.16,1,0.3,1), box-shadow 0.22s ease;
+}
+.btn-gradient-animated:hover  { transform: translateY(-2px) scale(1.02); box-shadow: 0 8px 32px rgba(22,163,74,0.50); }
+.btn-gradient-animated:active { transform: translateY(0) scale(0.98); }
+
+/* ─── Stagger children — extended to 20 ────────────────────────────────── */
+.stagger-children > *:nth-child(11) { animation-delay: 600ms; }
+.stagger-children > *:nth-child(12) { animation-delay: 660ms; }
+.stagger-children > *:nth-child(13) { animation-delay: 720ms; }
+.stagger-children > *:nth-child(14) { animation-delay: 780ms; }
+.stagger-children > *:nth-child(15) { animation-delay: 840ms; }
+.stagger-children > *:nth-child(16) { animation-delay: 900ms; }
+.stagger-children > *:nth-child(17) { animation-delay: 960ms; }
+.stagger-children > *:nth-child(18) { animation-delay: 1020ms; }
+.stagger-children > *:nth-child(19) { animation-delay: 1080ms; }
+.stagger-children > *:nth-child(20) { animation-delay: 1140ms; }
+
+/* ─── Number counter style ──────────────────────────────────────────────── */
+.num-counter {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  animation: countUp 0.55s cubic-bezier(0.34,1.56,0.64,1) both;
+}
+
+/* ─── Progress bar animated fill ────────────────────────────────────────── */
+.progress-fill-animated {
+  transition: width 1.1s cubic-bezier(0.16,1,0.3,1);
+}
+
+/* ─── Separator glow ────────────────────────────────────────────────────── */
+.separator-glow {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(34,197,94,0.35), transparent);
+}
+
+/* ─── Premium scrollbar ─────────────────────────────────────────────────── */
+::-webkit-scrollbar       { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(34,197,94,0.25);
+  border-radius: 10px;
+  transition: background 0.2s;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(34,197,94,0.50); }
+
+/* ─── Enhanced glass-card hover ─────────────────────────────────────────── */
+.glass-card {
+  transition: box-shadow 0.38s cubic-bezier(0.16,1,0.3,1),
+              transform   0.38s cubic-bezier(0.16,1,0.3,1),
+              border-color 0.38s ease;
+}
+.glass-card:hover {
+  box-shadow: 0 20px 60px rgba(0,0,0,0.11), 0 0 0 1px rgba(34,197,94,0.12);
+  transform: translateY(-2px);
+  border-color: rgba(34,197,94,0.20);
+}
+
+/* ─── Modal card enhanced ───────────────────────────────────────────────── */
+.modal-card {
+  animation: bounceIn 0.38s cubic-bezier(0.34,1.56,0.64,1) both;
+}
+
+/* ─── Enhanced focus ring ───────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid #16a34a;
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+  animation: borderGlow 0.45s ease-out;
+}
+
+/* ─── Sidebar nav item — spring active indicator ────────────────────────── */
+.nav-active-bar {
+  animation: indicatorIn 0.28s cubic-bezier(0.34,1.56,0.64,1) both;
+}
+
+/* ─── Notification badge — combined pulse ───────────────────────────────── */
+.notif-badge {
+  position: relative;
+}
+.notif-badge::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  animation: ringExpand 1.8s ease-out infinite;
+}
+
+/* ─── Interactive table rows ────────────────────────────────────────────── */
+.data-table tr { transition: background 0.14s ease; }
+.data-table tbody tr:hover td { background: rgba(240,253,244,0.65); }
+
+/* ─── Tag chip spring hover ─────────────────────────────────────────────── */
+.tag-chip {
+  transition: all 0.20s cubic-bezier(0.34,1.56,0.64,1);
+}
+.tag-chip:hover {
+  transform: scale(1.07) translateY(-1px);
+  box-shadow: 0 4px 12px rgba(34,197,94,0.20);
+}
+
+/* ─── Hover lift enhanced ───────────────────────────────────────────────── */
+.hover-lift {
+  transition: transform 0.28s cubic-bezier(0.16,1,0.3,1), box-shadow 0.28s ease;
+}
+.hover-lift:hover {
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: 0 16px 48px rgba(0,0,0,0.11);
+}
+
+/* ─── Kanban card drag ──────────────────────────────────────────────────── */
+.kanban-card:active {
+  box-shadow: 0 24px 48px rgba(0,0,0,0.22);
+  transform: scale(1.04) rotate(1.8deg);
+  cursor: grabbing;
+}
+
+/* ─── Btn secondary spring ──────────────────────────────────────────────── */
+.btn-secondary:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.01);
+}
+.btn-secondary:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+/* ─── Input glass focus spring ──────────────────────────────────────────── */
+.input-glass:focus {
+  transform: scale(1.005);
+}
+
+/* ─── Search bar focus spring ───────────────────────────────────────────── */
+.search-bar:focus-within {
+  transform: scale(1.005);
+}
+
+/* ─── Quick-action card ─────────────────────────────────────────────────── */
+.quick-action-card {
+  transition: all 0.28s cubic-bezier(0.16,1,0.3,1);
+}
+.quick-action-card:hover {
+  transform: translateY(-4px) scale(1.02);
+  box-shadow: 0 12px 40px rgba(0,0,0,0.09);
+}
+
+/* ─── Premium badge pill ────────────────────────────────────────────────── */
+.badge-animated {
+  animation: bounceIn 0.4s cubic-bezier(0.34,1.56,0.64,1) both;
+}
+
+/* ─── Topbar search focus ───────────────────────────────────────────────── */
+.topbar-search:focus-within {
+  box-shadow: 0 0 0 3px rgba(34,197,94,0.12), 0 4px 16px rgba(0,0,0,0.08);
+  border-color: rgba(34,197,94,0.50) !important;
+  transform: scale(1.01);
+  transition: all 0.22s cubic-bezier(0.16,1,0.3,1);
+}
+
+/* ─── Priority dot glow urgent ──────────────────────────────────────────── */
+.priority-dot.urgent {
+  animation: pulse-ring 1.4s ease infinite;
+}
+
+/* ─── SLA bar animated fill ─────────────────────────────────────────────── */
+.sla-bar-fill {
+  transition: width 1.2s cubic-bezier(0.16,1,0.3,1);
+  animation: lineGrow 1.2s cubic-bezier(0.16,1,0.3,1) both;
+}
+
+/* ─── Sidebar collapse transition ───────────────────────────────────────── */
+aside { transition: width 0.32s cubic-bezier(0.16,1,0.3,1); }
+
+/* ─── Page container responsive max ────────────────────────────────────── */
+.page-content-max { max-width: 1440px; margin: 0 auto; }
+
+/* ─── Orb decoration for auth pages ────────────────────────────────────── */
+.auth-orb-1 { animation: orbFloat 9s ease-in-out infinite; }
+.auth-orb-2 { animation: orbFloat 7s ease-in-out infinite 1.5s reverse; }
+.auth-orb-3 { animation: orbFloat 11s ease-in-out infinite 3s; }

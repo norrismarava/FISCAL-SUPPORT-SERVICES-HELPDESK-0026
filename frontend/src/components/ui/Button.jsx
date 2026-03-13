@@ -12,16 +12,17 @@ export const Button = ({
   ...props
 }) => {
   const base = [
-    'relative inline-flex items-center justify-center gap-2 font-semibold',
-    'rounded-xl transition-all duration-200 select-none overflow-hidden',
+    'group relative inline-flex items-center justify-center gap-2 font-semibold rounded-xl',
+    'transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2',
     'disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400 focus-visible:ring-offset-2',
+    'active:scale-[0.97] overflow-hidden',
   ].join(' ');
 
   const variants = {
     primary: [
       'bg-gradient-to-br from-green-500 to-emerald-600 text-white',
       'shadow-[0_2px_12px_rgba(22,163,74,0.4)] border border-green-400/30',
+      'group-hover:shadow-[0_4px_20px_rgba(22,163,74,0.55)] group-hover:-translate-y-px group-hover:from-green-500 group-hover:to-emerald-500',
       'hover:shadow-[0_4px_20px_rgba(22,163,74,0.55)] hover:-translate-y-px hover:from-green-500 hover:to-emerald-500',
       'active:translate-y-0 active:shadow-[0_1px_6px_rgba(22,163,74,0.3)]',
     ].join(' '),
@@ -69,7 +70,7 @@ export const Button = ({
     >
       {/* Shimmer overlay on hover (primary only) */}
       {variant === 'primary' && (
-        <span className="absolute inset-0 -translate-x-full hover:translate-x-full transition-transform duration-700 bg-gradient-to-r from-transparent via-white/20 to-transparent pointer-events-none" />
+        <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-in-out bg-gradient-to-r from-transparent via-white/20 to-transparent pointer-events-none" />
       )}
       {loading ? (
         <svg className="animate-spin h-4 w-4 flex-shrink-0" viewBox="0 0 24 24" fill="none">
