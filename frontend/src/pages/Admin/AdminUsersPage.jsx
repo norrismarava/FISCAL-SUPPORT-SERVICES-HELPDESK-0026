@@ -254,6 +254,7 @@ const UserForm = ({ initial, departments, onSave, onCancel, loading, isCreate })
 
 export const AdminUsersPage = () => {
   const [users, setUsers] = useState([]);
+  const [pendingClients, setPendingClients] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -273,13 +274,16 @@ export const AdminUsersPage = () => {
       if (search) params.search = search;
       if (roleFilter) params.role = roleFilter;
       if (statusFilter) params.is_active = statusFilter === 'active';
-      const [usersData, deptData] = await Promise.all([
+      const [usersData, deptData, clientProfiles] = await Promise.all([
         userService.getAll(params),
         departmentService.getAll().catch(() => []),
+        userService.getClientProfiles().catch(() => []),
       ]);
       setUsers(usersData?.results || usersData || []);
       setTotalCount(usersData?.count || (usersData?.results || usersData || []).length);
       setDepartments(deptData?.results || deptData || []);
+      const pending = (clientProfiles?.results || clientProfiles || []).filter((c) => !c.user_activated);
+      setPendingClients(pending);
     } finally {
       setLoading(false);
     }
@@ -317,11 +321,24 @@ export const AdminUsersPage = () => {
 
   const handleToggleActive = async (user) => {
     try {
-      const updated = await userService.update(user.id, { is_active: !user.is_active });
+      const updated = (user.is_active && user.is_activated)
+        ? await userService.deactivate(user.id)
+        : await userService.activate(user.id);
       setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
       toast.success(`${updated.is_active ? 'Activated' : 'Deactivated'} ${updated.username}`);
     } catch {
       toast.error('Failed to update user status');
+    }
+  };
+
+  const handleApproveClient = async (client) => {
+    try {
+      const updated = await userService.activate(client.user_id);
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      setPendingClients((prev) => prev.filter((c) => c.user_id !== client.user_id));
+      toast.success(`Approved ${client.registration_email}`);
+    } catch {
+      toast.error('Failed to approve client');
     }
   };
 
@@ -352,6 +369,54 @@ export const AdminUsersPage = () => {
 
   return (
     <div className="space-y-5 animate-fade-in">
+      {pendingClients.length > 0 && (
+        <div className="bg-white rounded-2xl border border-amber-100 shadow-sm px-5 py-4">
+          <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-50 flex items-center justify-center">
+                <UserCheck size={18} className="text-amber-600" />
+              </div>
+              <div>
+                <h2 className="text-lg font-black text-gray-900">Pending Client Approvals</h2>
+                <p className="text-xs text-gray-400 font-medium mt-0.5">
+                  {pendingClients.length} waiting for activation
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-amber-50/60 border-b border-amber-100/80">
+                  {['Client','Company','TIN','Requested','Action'].map(h => (
+                    <th key={h} className="px-4 py-3 text-left text-[10px] font-bold text-amber-600/70 uppercase tracking-wider">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {pendingClients.map((c) => (
+                  <tr key={c.id} className="border-b border-amber-100/60 hover:bg-amber-50/50 transition-colors">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-gray-900">{c.registration_full_name || c.registration_username}</div>
+                      <div className="text-xs text-gray-500">{c.registration_email}</div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-gray-600">{c.registration_company_name || '—'}</td>
+                    <td className="px-4 py-3 text-xs text-gray-600">{c.registration_tin_number || '—'}</td>
+                    <td className="px-4 py-3 text-xs text-gray-500">{formatDate(c.created_at)}</td>
+                    <td className="px-4 py-3">
+                      <button onClick={() => handleApproveClient(c)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-green-600 text-white hover:bg-green-700 transition-all">
+                        Approve
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {/* Header */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4">
         <div className="flex items-center justify-between flex-wrap gap-3">
@@ -446,15 +511,19 @@ export const AdminUsersPage = () => {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      {u.is_active ? (
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100/90 text-green-700 border border-green-200/70">
-                          <span className="w-1.5 h-1.5 rounded-full bg-green-500" /> Active
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100/90 text-gray-500 border border-gray-200/70">
-                          <span className="w-1.5 h-1.5 rounded-full bg-gray-400" /> Inactive
-                        </span>
-                      )}
+                    {u.is_activated && u.is_active ? (
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-green-100/90 text-green-700 border border-green-200/70">
+                        <span className="w-1.5 h-1.5 rounded-full bg-green-500" /> Active
+                      </span>
+                    ) : u.is_activated && !u.is_active ? (
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100/90 text-gray-500 border border-gray-200/70">
+                        <span className="w-1.5 h-1.5 rounded-full bg-gray-400" /> Inactive
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100/90 text-amber-700 border border-amber-200/70">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Pending
+                      </span>
+                    )}
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-400">{formatDate(u.date_joined)}</td>
                     <td className="px-4 py-3">

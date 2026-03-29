@@ -4,8 +4,14 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Layout } from './components/layout/Layout';
+import { Loading } from './components/ui/Loading';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
+import { StaffRegisterPage } from './pages/auth/StaffRegisterPage';
+import { PendingApprovalPage } from './pages/auth/PendingApprovalPage';
+import { StaffLoginPage } from './pages/auth/StaffLoginPage';
+import { PasswordResetRequestPage } from './pages/auth/PasswordResetRequestPage';
+import { PasswordResetConfirmPage } from './pages/auth/PasswordResetConfirmPage';
 import { DashboardPage } from './pages/Dashboard/DashboardPage';
 import { TicketsPage } from './pages/Tickets/TicketsPage';
 import { CreateTicketPage } from './pages/Tickets/CreateTicketPage';
@@ -31,34 +37,65 @@ import { AccountsPage } from './pages/Accounts/AccountsPage';
 import { ContentPage } from './pages/Content/ContentPage';
 import { NewsletterPage } from './pages/Newsletter/NewsletterPage';
 import { PublicPortalPage } from './pages/Portal/PublicPortalPage';
+import { ClientDashboardPage } from './pages/Client/ClientDashboardPage';
 
 const AppRoutes = () => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user, loading } = useAuth();
+  const homePath = user?.role === 'user' ? '/portal/client' : '/dashboard';
+  const StaffDashboardRoute = () => (
+    user?.role === 'user' ? <Navigate to="/portal/client" replace /> : <DashboardPage />
+  );
+  const AdminEntry = () => {
+    if (loading) return <Loading fullScreen />;
+    if (!isAuthenticated) return <StaffLoginPage />;
+    if (user?.role === 'user') return <Navigate to="/portal/client" replace />;
+    return <Navigate to="/dashboard" replace />;
+  };
 
   return (
     <Routes>
       {/* Public self-service portal — no auth required */}
+      <Route path="/" element={<Navigate to="/portal" replace />} />
       <Route path="/portal" element={<PublicPortalPage />} />
+      <Route
+        path="/portal/client"
+        element={
+          <ProtectedRoute requiredRole="user">
+            <ClientDashboardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/portal/admin" element={<Navigate to="/admin" replace />} />
+      <Route path="/pending-approval" element={<PendingApprovalPage />} />
+      <Route path="/admin" element={<AdminEntry />} />
+      <Route
+        path="/admin/register"
+        element={isAuthenticated ? <Navigate to={homePath} replace /> : <StaffRegisterPage />}
+      />
 
       <Route
         path="/login"
-        element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <LoginPage />}
+        element={isAuthenticated ? <Navigate to={homePath} replace /> : <LoginPage />}
       />
+      <Route path="/forgot-password" element={<PasswordResetRequestPage />} />
+      <Route path="/reset-password" element={<PasswordResetConfirmPage />} />
       <Route
         path="/register"
-        element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <RegisterPage />}
+        element={isAuthenticated ? <Navigate to={homePath} replace /> : <RegisterPage />}
       />
+      <Route path="/staff/register" element={<Navigate to="/admin/register" replace />} />
 
       <Route
-        path="/"
+        path="/*"
         element={
           <ProtectedRoute>
             <Layout />
           </ProtectedRoute>
         }
       >
-        <Route index element={<Navigate to="/dashboard" replace />} />
-        <Route path="dashboard" element={<DashboardPage />} />
+        <Route index element={<Navigate to={homePath} replace />} />
+        <Route path="dashboard" element={<StaffDashboardRoute />} />
+        <Route path="client" element={<Navigate to="/portal/client" replace />} />
 
         <Route path="tickets" element={<TicketsPage />} />
         <Route path="tickets/new" element={<CreateTicketPage />} />
@@ -91,7 +128,7 @@ const AppRoutes = () => {
         <Route path="settings" element={<SettingsPage />} />
       </Route>
 
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<Navigate to="/portal" replace />} />
     </Routes>
   );
 };

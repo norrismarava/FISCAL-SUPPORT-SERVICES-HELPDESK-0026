@@ -66,7 +66,7 @@ export const QuotationDetailPage = () => {
   const handleSend = async () => {
     setSendLoading(true);
     try {
-      const recipients = emailInput.split(',').map((e) => e.trim()).filter(Boolean);
+      const recipients = emailInput.split(/[;,\n]+/).map((e) => e.trim()).filter(Boolean);
       await quotationService.send(id, { recipients });
       toast.success('Quotation sent successfully');
       const updated = await quotationService.getById(id);
@@ -105,6 +105,11 @@ export const QuotationDetailPage = () => {
   const subtotal = Number(q.subtotal || 0);
   const vatAmount = Number(q.vat_amount || 0);
   const total = Number(q.total_amount || 0);
+  const companyName = q.company_name || 'Fiscal Support Services';
+  const companyEmail = q.company_email || '';
+  const companyPhone = q.company_phone || '';
+  const companyAddress = q.company_address || '';
+  const companyBankDetails = q.company_bank_details || '';
 
   return (
     <div className="max-w-4xl mx-auto space-y-5 animate-fade-in">
@@ -240,8 +245,11 @@ export const QuotationDetailPage = () => {
         <div className="bg-gradient-to-r from-green-700 to-emerald-600 px-8 py-6 text-white">
           <div className="flex items-start justify-between">
             <div>
-              <h2 className="text-xl font-black tracking-tight">FISCAL SUPPORT SERVICES</h2>
+              <h2 className="text-xl font-black tracking-tight">{companyName.toUpperCase()}</h2>
               <p className="text-green-200/80 text-sm mt-0.5">Helpdesk & Technical Support</p>
+              {companyAddress && <p className="text-green-200/70 text-xs mt-1">{companyAddress}</p>}
+              {companyEmail && <p className="text-green-200/70 text-xs">{companyEmail}</p>}
+              {companyPhone && <p className="text-green-200/70 text-xs">{companyPhone}</p>}
             </div>
             <div className="text-right">
               <p className="text-lg font-black">QUOTATION</p>
@@ -261,7 +269,13 @@ export const QuotationDetailPage = () => {
             </div>
             <div className="text-right">
               <div className="space-y-1 text-sm">
-                {[['Date', formatDate(q.created_at)], q.valid_until && ['Valid Until', formatDate(q.valid_until)], ['Currency', q.currency], q.sent_at && ['Sent', formatDate(q.sent_at)]].filter(Boolean).map(([k, v]) => (
+                {[
+                  ['Date', formatDate(q.created_at)],
+                  q.valid_until && ['Valid Until', formatDate(q.valid_until)],
+                  ['Currency', q.currency],
+                  q.sent_at && ['Sent', formatDate(q.sent_at)],
+                  q.sent_by_name && ['Sent By', q.sent_by_name],
+                ].filter(Boolean).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-4">
                     <span className="text-gray-400">{k}:</span>
                     <span className="font-semibold text-gray-700">{v}</span>
@@ -311,8 +325,14 @@ export const QuotationDetailPage = () => {
             </div>
           </div>
 
-          {(q.notes || q.terms) && (
+          {(companyBankDetails || q.notes || q.terms) && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-gray-100">
+              {companyBankDetails && (
+                <div>
+                  <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Banking Details</p>
+                  <p className="text-sm text-gray-600 whitespace-pre-line">{companyBankDetails}</p>
+                </div>
+              )}
               {q.notes && (
                 <div>
                   <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5">Notes</p>

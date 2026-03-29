@@ -259,6 +259,7 @@ export const TicketDetailPage = () => {
 
   const sla = slaInfo(ticket);
   const SlaIcon = sla?.icon || Clock;
+  const isReadOnlyTech = user?.role === 'technician' && ticket.assigned_to !== user?.id;
 
   return (
     <div className="max-w-6xl mx-auto space-y-5 animate-fade-in">
@@ -278,6 +279,11 @@ export const TicketDetailPage = () => {
               {sla && (
                 <span className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${sla.color}`}>
                   <SlaIcon size={10} /> {sla.label}
+                </span>
+              )}
+              {isReadOnlyTech && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full border border-gray-200 bg-gray-50 text-gray-500">
+                  <Shield size={10} /> Read-only
                 </span>
               )}
             </div>
@@ -367,7 +373,7 @@ export const TicketDetailPage = () => {
           )}
 
           {/* Resolve form */}
-          {showResolve && (
+          {showResolve && !isReadOnlyTech && (
             <div className="bg-green-50 border border-green-200 rounded-2xl p-5">
               <div className="flex items-center gap-2 mb-4">
                 <div className="w-6 h-6 rounded-xl bg-green-100 flex items-center justify-center">
@@ -455,6 +461,11 @@ export const TicketDetailPage = () => {
               </div>
 
               <div className="px-5 pb-5 border-t border-gray-100 pt-4">
+                {isStaff && isReadOnlyTech ? (
+                  <div className="flex items-center gap-2 text-xs text-gray-500 bg-gray-50 border border-gray-100 rounded-xl px-3 py-2">
+                    <Shield size={12} /> Read-only: This ticket is assigned to another technician.
+                  </div>
+                ) : (
                 <form onSubmit={handleAddComment} className="flex gap-3">
                   <div className="w-8 h-8 rounded-full bg-green-100 flex items-center justify-center text-green-700 text-xs font-bold flex-shrink-0">
                     {(user?.first_name?.[0] || user?.username?.[0] || '?').toUpperCase()}
@@ -517,6 +528,7 @@ export const TicketDetailPage = () => {
                     </div>
                   </div>
                 </form>
+                )}
               </div>
             </div>
           )}
@@ -540,7 +552,7 @@ export const TicketDetailPage = () => {
         <div className="space-y-4">
 
           {/* Actions */}
-          {isStaff && (
+          {isStaff && !isReadOnlyTech && (
             <SidebarSection title="Actions" icon={Zap}>
               <div className="flex flex-col gap-2">
                 {!['solved', 'closed'].includes(ticket.status) && (
@@ -572,7 +584,7 @@ export const TicketDetailPage = () => {
 
           {/* Details */}
           <SidebarSection title="Details" icon={Tag}
-            action={isStaff && (
+            action={isStaff && !isReadOnlyTech && (
               <button onClick={() => setEditStatus(!editStatus)}
                 className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
                 <Edit2 size={12} />
@@ -608,7 +620,7 @@ export const TicketDetailPage = () => {
               <TagEditor
                 ticketId={ticket.id}
                 currentTags={ticket.tags || []}
-                canEdit={isStaff}
+                canEdit={isStaff && !isReadOnlyTech}
                 onTagsChange={(tags) => setTicket((prev) => ({ ...prev, tags }))}
               />
             </div>
@@ -623,7 +635,7 @@ export const TicketDetailPage = () => {
 
           {/* Assignment */}
           <SidebarSection title="Assignment" icon={User}
-            action={isStaff && (
+            action={isStaff && !isReadOnlyTech && (
               <button onClick={() => setEditAssign(!editAssign)}
                 className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
                 <Edit2 size={12} />

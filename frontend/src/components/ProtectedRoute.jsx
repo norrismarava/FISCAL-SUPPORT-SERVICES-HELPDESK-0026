@@ -4,6 +4,7 @@ import { Loading } from './ui/Loading';
 
 export const ProtectedRoute = ({ children, requiredRole }) => {
   const { user, loading } = useAuth();
+  const homePath = user?.role === 'user' ? '/portal/client' : '/dashboard';
 
   if (loading) {
     return <Loading fullScreen />;
@@ -14,7 +15,7 @@ export const ProtectedRoute = ({ children, requiredRole }) => {
   }
 
   if (requiredRole && user.role !== requiredRole && user.role !== 'admin') {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={homePath} replace />;
   }
 
   return children;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { twoFactorService } from '../../services/api';
+import fssLogo from '../../assets/FSSHELPDESKlooo.png';
 import {
   LogIn, Mail, Lock, Eye, EyeOff, Shield, Zap, BarChart2,
   CheckCircle2, KeyRound, ArrowLeft
@@ -36,7 +37,7 @@ export const LoginPage = () => {
         setPartialToken(result.partial_token);
         setTotpStep(true);
       } else {
-        navigate('/dashboard');
+        navigate(result?.role === 'user' ? '/portal/client' : '/dashboard');
       }
     } catch (err) {
       setError(err.response?.data?.detail || 'Invalid credentials. Please try again.');
@@ -51,8 +52,8 @@ export const LoginPage = () => {
     setLoading(true);
     try {
       const tokens = await twoFactorService.loginWithCode(partialToken, totpCode);
-      await loginWithTokens(tokens);
-      navigate('/dashboard');
+      const currentUser = await loginWithTokens(tokens);
+      navigate(currentUser?.role === 'user' ? '/portal/client' : '/dashboard');
     } catch (err) {
       setError(err.response?.data?.detail || 'Invalid code. Please try again.');
     } finally {
@@ -80,9 +81,9 @@ export const LoginPage = () => {
       <div className="hidden lg:flex flex-col justify-between w-[52%] p-12 relative z-10">
         {/* Logo */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center font-extrabold text-white text-sm"
-            style={{ background: 'linear-gradient(135deg, #16a34a, #059669)', boxShadow: '0 4px 16px rgba(22,163,74,0.5)' }}>
-            FSS
+          <div className="w-10 h-10 rounded-xl overflow-hidden bg-white flex items-center justify-center shadow-md"
+            style={{ boxShadow: '0 4px 16px rgba(22,163,74,0.35)' }}>
+            <img src={fssLogo} alt="Fiscal Support Services" className="w-full h-full object-contain" />
           </div>
           <div>
             <p className="text-white font-bold text-sm leading-tight">Fiscal Support Services</p>
@@ -141,8 +142,9 @@ export const LoginPage = () => {
 
             {/* Mobile logo */}
             <div className="flex lg:hidden items-center gap-3 mb-8">
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-white text-xs"
-                style={{ background: 'linear-gradient(135deg, #16a34a, #059669)' }}>FSS</div>
+              <div className="w-9 h-9 rounded-xl overflow-hidden bg-white flex items-center justify-center shadow-md">
+                <img src={fssLogo} alt="Fiscal Support Services" className="w-full h-full object-contain" />
+              </div>
               <p className="text-white font-bold text-sm">Fiscal Support Services</p>
             </div>
 
@@ -194,6 +196,12 @@ export const LoginPage = () => {
                         {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
                       </button>
                     </div>
+                  </div>
+
+                  <div className="flex items-center justify-end">
+                    <Link to="/forgot-password" className="text-xs text-green-300/70 hover:text-green-200 transition-colors">
+                      Forgot password?
+                    </Link>
                   </div>
 
                   <button type="submit" disabled={loading}
@@ -263,6 +271,12 @@ export const LoginPage = () => {
                 Don't have an account?{' '}
                 <Link to="/register" className="text-green-400 font-semibold hover:text-green-300 transition-colors">
                   Request access
+                </Link>
+              </p>
+              <p className="text-green-100/30 text-xs mt-2">
+                Back to portal?{' '}
+                <Link to="/portal" className="text-green-300 font-semibold hover:text-green-200 transition-colors">
+                  Go to main portal
                 </Link>
               </p>
             </div>

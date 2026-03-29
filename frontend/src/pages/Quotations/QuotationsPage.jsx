@@ -75,9 +75,17 @@ export const QuotationsPage = () => {
     }
   };
 
-  const handleSend = async (id) => {
+  const handleSend = async (quote) => {
+    if (!quote?.client_email) {
+      toast.error('Client email is missing for this quotation');
+      return;
+    }
+    if (quote.status && quote.status !== 'draft') {
+      const ok = confirm(`Resend this quotation to ${quote.client_email}?`);
+      if (!ok) return;
+    }
     try {
-      await quotationService.send(id, {});
+      await quotationService.send(quote.id, {});
       toast.success('Quotation sent to client');
       load();
     } catch {
@@ -147,7 +155,7 @@ export const QuotationsPage = () => {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50/80 border-b border-gray-100/80">
-                  {['Reference','Client','Amount','Status','Valid Until','Created','Actions'].map((h) => (
+                  {['Reference','Client','Sent To','Amount','Status','Sent','Sent By','Valid Until','Created','Actions'].map((h) => (
                     <th key={h} className="px-4 py-3 text-left text-[10px] font-bold text-gray-400 uppercase tracking-wider">{h}</th>
                   ))}
                 </tr>
@@ -160,32 +168,61 @@ export const QuotationsPage = () => {
                       <p className="font-semibold text-gray-900 text-sm">{q.client_name || q.client?.company_name || '—'}</p>
                       {q.client_email && <p className="text-xs text-gray-400">{q.client_email}</p>}
                     </td>
+                    <td className="px-4 py-3 text-xs text-gray-500">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="truncate">{q.client_email || '—'}</span>
+                        {q.sent_at && (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+                            Sent
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-4 py-3 font-bold text-gray-800 text-sm">
                       {q.currency || 'USD'} {Number(q.total_amount || 0).toFixed(2)}
                     </td>
                     <td className="px-4 py-3">{statusPill(q.status)}</td>
+                    <td className="px-4 py-3 text-xs text-gray-500">
+                      {q.sent_at ? formatDate(q.sent_at) : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-gray-500">
+                      {q.sent_by_name || '—'}
+                    </td>
                     <td className="px-4 py-3 text-xs text-gray-500">{q.valid_until ? formatDate(q.valid_until) : '—'}</td>
                     <td className="px-4 py-3 text-xs text-gray-400">{formatRelativeTime(q.created_at)}</td>
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-0.5">
-                        <Link to={`/quotations/${q.id}`}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-all" title="View">
-                          <Eye size={13} />
-                        </Link>
-                        <button onClick={() => handleExportPdf(q.id, q.reference)}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-green-600 hover:bg-green-50 transition-all" title="Export PDF">
-                          <Download size={13} />
-                        </button>
+                      <div className="flex items-center gap-2">
+                        {q.sent_at && (
+                          <span className="text-[10px] text-gray-400 whitespace-nowrap">
+                            Sent {formatRelativeTime(q.sent_at)}
+                          </span>
+                        )}
+                        <div className="flex items-center gap-0.5">
+                          <Link to={`/quotations/${q.id}`}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-all" title="View">
+                            <Eye size={13} />
+                          </Link>
+                          <button onClick={() => handleExportPdf(q.id, q.reference)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-green-600 hover:bg-green-50 transition-all" title="Export PDF">
+                            <Download size={13} />
+                          </button>
                         {q.status === 'draft' && (
-                          <button onClick={() => handleSend(q.id)}
+                          <button onClick={() => handleSend(q)}
                             className="p-1.5 rounded-lg text-gray-400 hover:text-purple-600 hover:bg-purple-50 transition-all" title="Send to client">
                             <Send size={13} />
                           </button>
                         )}
-                        <button onClick={() => handleDelete(q.id)}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-all" title="Delete">
-                          <Trash2 size={13} />
-                        </button>
+                        {q.status !== 'draft' && (
+                          <button onClick={() => handleSend(q)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-purple-600 hover:bg-purple-50 transition-all" title="Resend to client">
+                            <Send size={13} />
+                          </button>
+                        )}
+                          <button onClick={() => handleDelete(q.id)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-all" title="Delete">
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </div>
                     </td>
                   </tr>

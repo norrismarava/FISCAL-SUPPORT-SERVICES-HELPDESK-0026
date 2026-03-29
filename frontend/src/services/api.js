@@ -20,11 +20,16 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+const isAuthEndpoint = (url = '') => {
+  const value = url.toString();
+  return value.includes('/auth/token/');
+};
+
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint(originalRequest?.url)) {
       originalRequest._retry = true;
       try {
         const refreshToken = localStorage.getItem('refreshToken');
@@ -40,7 +45,14 @@ api.interceptors.response.use(
         localStorage.removeItem('accessToken');
         localStorage.removeItem('refreshToken');
         localStorage.removeItem('user');
-        window.location.href = '/login';
+        const path = window.location.pathname || '';
+        const publicPaths = ['/portal', '/login', '/register', '/admin', '/admin/register', '/pending-approval', '/'];
+        const protectedPrefixes = ['/portal/client'];
+        const isProtected = protectedPrefixes.some((p) => path === p || path.startsWith(p + '/'));
+        const isPublic = !isProtected && publicPaths.some((p) => path === p || path.startsWith(p + '/'));
+        if (!isPublic) {
+          window.location.href = '/login';
+        }
         return Promise.reject(refreshError);
       }
     }
@@ -77,11 +89,28 @@ export const authService = {
     return response.data;
   },
   updateProfile: async (userData) => {
-    const response = await api.patch('/auth/users/me/', userData);
+    const isFormData = userData instanceof FormData;
+    const response = await api.patch('/auth/users/me/', userData, {
+      headers: isFormData ? { 'Content-Type': 'multipart/form-data' } : undefined,
+    });
     return response.data;
   },
   changePassword: async (passwords) => {
     const response = await api.post('/auth/change-password/', passwords);
+    return response.data;
+  },
+  requestPasswordReset: async (emailOrPayload, recaptchaToken) => {
+      const payload = typeof emailOrPayload === 'string'
+        ? { email: emailOrPayload }
+        : (emailOrPayload || {});
+      if (recaptchaToken !== undefined) {
+        payload.recaptcha_token = recaptchaToken;
+      }
+      const response = await api.post('/auth/password-reset/', payload);
+      return response.data;
+    },
+  confirmPasswordReset: async (payload) => {
+    const response = await api.post('/auth/password-reset/confirm/', payload);
     return response.data;
   },
 };
@@ -261,6 +290,14 @@ export const callLogService = {
   },
 };
 
+// ─── Client Portal ───────────────────────────────────────────────────────────
+export const portalService = {
+  getSummary: async () => {
+    const response = await api.get('/auth/portal/summary/');
+    return response.data;
+  },
+};
+
 // ─── Dashboard & Analytics ───────────────────────────────────────────────────
 export const dashboardService = {
   getStats: async (params = {}) => {
@@ -276,11 +313,27 @@ export const dashboardService = {
     return response.data;
   },
   exportReport: async (params) => {
-    const response = await api.get('/dashboard/reports/export/', {
-      params,
-      responseType: 'blob',
-    });
-    return response;
+    try {
+      const response = await api.get('/dashboard/reports/export/', {
+        params,
+        responseType: 'blob',
+      });
+      return response;
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        const firstFallback = await api.get('/dashboard/export/', {
+          params,
+          responseType: 'blob',
+        }).catch(() => null);
+        if (firstFallback) return firstFallback;
+        const secondFallback = await api.get('/reports/export/', {
+          params,
+          responseType: 'blob',
+        });
+        return secondFallback;
+      }
+      throw err;
+    }
   },
   createSecureLink: async (data) => {
     const response = await api.post('/dashboard/reports/secure-link/', data);
@@ -334,8 +387,14 @@ export const userService = {
     return response.data;
   },
   getTechnicians: async () => {
-    const response = await api.get('/auth/users/', { params: { role: 'technician' } });
-    return response.data;
+    try {
+      const response = await api.get('/auth/users/technicians/');
+      return response.data;
+    } catch (err) {
+      // Fallback for older endpoints
+      const response = await api.get('/auth/users/', { params: { role: 'technician' } });
+      return response.data;
+    }
   },
   getLeaveRequests: async (params = {}) => {
     const response = await api.get('/auth/leave-requests/', { params });
@@ -359,6 +418,10 @@ export const userService = {
       max_tickets: maxTickets ?? null,
       max_jobs: maxJobs ?? null,
     });
+    return response.data;
+  },
+  getClientProfiles: async () => {
+    const response = await api.get('/auth/users/clients/');
     return response.data;
   },
 };

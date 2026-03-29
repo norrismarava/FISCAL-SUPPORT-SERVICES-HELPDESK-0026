@@ -397,6 +397,20 @@ const ArticleModal = ({ article, category, allFaqs, faqCategories, onClose, onSe
 export const PublicPortalPage = () => {
   const [tab, setTab] = useState('home');
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const allowedTabs = new Set(['home', 'kb', 'forums', 'check', 'submit']);
+    const applyHash = () => {
+      const next = window.location.hash.replace('#', '').trim();
+      if (allowedTabs.has(next)) {
+        setTab(next);
+      }
+    };
+    applyHash();
+    window.addEventListener('hashchange', applyHash);
+    return () => window.removeEventListener('hashchange', applyHash);
+  }, []);
+
   // ── KB state ──
   const [faqCategories, setFaqCategories] = useState([]);
   const [allFaqs, setAllFaqs]             = useState([]);
@@ -704,9 +718,16 @@ export const PublicPortalPage = () => {
                 </button>
               ))}
             </nav>
-            <a href="/login" className="flex items-center gap-1.5 text-xs font-semibold text-green-700 hover:text-green-900 px-3 py-2 rounded-xl border border-green-200 hover:bg-green-50 transition-all flex-shrink-0">
-              Staff Login <ArrowRight size={11} />
-            </a>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex flex-col items-end gap-1">
+                <a href="/login" className="flex items-center gap-1.5 text-xs font-semibold text-green-700 hover:text-green-900 px-3 py-2 rounded-xl border border-green-200 hover:bg-green-50 transition-all">
+                  Client Login <ArrowRight size={11} />
+                </a>
+              </div>
+              <a href="/register" className="flex items-center gap-1.5 text-xs font-semibold text-white px-3 py-2 rounded-xl bg-green-600 hover:bg-green-700 transition-all shadow-sm">
+                Client Register
+              </a>
+            </div>
           </div>
         </div>
       </header>
@@ -1517,6 +1538,9 @@ export const PublicPortalPage = () => {
                     <p className="font-black text-gray-900 text-2xl tracking-tight">Request Submitted!</p>
                     <p className="text-sm text-gray-500 mt-2">Your ticket <span className="font-black text-green-700">#{submitted.ticket_number}</span> has been created successfully.</p>
                     <p className="text-xs text-gray-400 mt-1">A confirmation email has been sent to <strong>{submitted.email}</strong></p>
+                    <p className="text-xs text-green-700 font-semibold mt-3">
+                      To track all your work, jobs, and ticket records, kindly register to the helpdesk portal and log in.
+                    </p>
                   </div>
                   <div className="flex items-center gap-3 px-5 py-3.5 bg-green-50 border border-green-200 rounded-2xl">
                     <Ticket size={14} className="text-green-600 flex-shrink-0" />
@@ -1530,6 +1554,10 @@ export const PublicPortalPage = () => {
                     <button onClick={() => { setSubmitted(null); setTab('check'); setTicketRef(submitted.ticket_number || ''); }}
                       className="flex items-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl text-sm transition-all shadow-sm">
                       <Search size={13} /> Track This Ticket
+                    </button>
+                    <button onClick={() => window.location.assign('/register')}
+                      className="flex items-center gap-2 px-5 py-2.5 bg-white border border-green-200 text-green-700 hover:bg-green-50 font-bold rounded-xl text-sm transition-all shadow-sm">
+                      Register & Login
                     </button>
                     <button onClick={() => { setSubmitted(null); setSubmitStep(1); setUrgency(''); setSmartSuggestions([]); localStorage.removeItem('portal_form'); }}
                       className="flex items-center gap-2 px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-sm transition-all">

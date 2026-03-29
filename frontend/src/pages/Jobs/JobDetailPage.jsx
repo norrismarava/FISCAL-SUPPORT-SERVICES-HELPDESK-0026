@@ -124,6 +124,7 @@ export const JobDetailPage = () => {
   const [showComplete, setShowComplete] = useState(false);
   const [activeTab,    setActiveTab]    = useState('overview');
   const [notifying,    setNotifying]    = useState(false);
+  const [reassignReason, setReassignReason] = useState('');
   const [completeForm, setCompleteForm] = useState({
     resolution_notes: '', billed_hours: '', amount_charged: '', currency: 'USD',
   });
@@ -174,6 +175,24 @@ export const JobDetailPage = () => {
       setJob(updated); setEditAssign(false);
       toast.success(techId ? 'Job assigned' : 'Job unassigned');
     } catch { toast.error('Failed to assign job'); }
+  };
+
+  const handleReassign = async (technicianId) => {
+    const reason = (reassignReason || '').trim();
+    if (isManager && !reason) {
+      toast.error('Please provide a reassignment reason.');
+      return;
+    }
+    try {
+      const result = await callLogService.assign(id, { technician_id: technicianId || null, reason });
+      const updated = result?.job || result;
+      setJob(updated);
+      setEditAssign(false);
+      setReassignReason('');
+      toast.success('Job reassigned');
+    } catch (err) {
+      toast.error(err?.response?.data?.error || 'Failed to reassign job');
+    }
   };
 
   const handleStatusChange = async (status) => {
@@ -230,6 +249,7 @@ export const JobDetailPage = () => {
     : job?.work_end?.slice(0, 5);
 
   const priorityCfg = PRIORITY_CFG[job?.priority] || PRIORITY_CFG.normal;
+  const reasonRequired = isManager && !reassignReason.trim();
 
   /* ── timeline builder ── */
   const buildTimeline = () => {
@@ -268,6 +288,9 @@ export const JobDetailPage = () => {
   }
 
   if (!job) return null;
+
+  const isReadOnlyTech = user?.role === 'technician' && job.assigned_technician !== user?.id;
+  const canEdit = isStaff && !isReadOnlyTech;
 
   const timeline = buildTimeline();
 
@@ -334,6 +357,11 @@ export const JobDetailPage = () => {
           {job.fault_type && (
             <span className="flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 capitalize">
               <Tag size={9} /> {job.fault_type.replace(/_/g,' ')}
+            </span>
+          )}
+          {isReadOnlyTech && (
+            <span className="flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-500 border border-gray-200">
+              <Shield size={10} /> Read-only
             </span>
           )}
           <div className="flex-1" />
@@ -509,7 +537,7 @@ export const JobDetailPage = () => {
           </div>
 
           {/* Complete Job form */}
-          {showComplete && (
+          {showComplete && canEdit && (
             <div className="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-200 rounded-2xl p-5 space-y-4">
               <SectionHeader icon={CheckCircle} title="Complete This Job" subtitle="Fill in the resolution details and billing information" />
               <textarea value={completeForm.resolution_notes}
@@ -607,7 +635,11 @@ export const JobDetailPage = () => {
                   ))
                 )}
               </div>
-              {isStaff && (
+              {isReadOnlyTech ? (
+                <div className="flex items-center gap-2 text-xs text-gray-500 bg-gray-50 border border-gray-100 rounded-xl px-3 py-2">
+                  <Shield size={12} /> Read-only: This job is assigned to another technician.
+                </div>
+              ) : isStaff && (
                 <form onSubmit={handleAddComment} className="flex gap-3 pt-4 border-t border-gray-100">
                   <Avatar name={user?.first_name || user?.username} color="green" />
                   <div className="flex-1 flex gap-2">
@@ -669,19 +701,45 @@ export const JobDetailPage = () => {
 
             {editAssign ? (
               <div className="space-y-1">
-                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Select Technician</p>
+                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Reassignment Reason</p>
+                <textarea
+                  value={reassignReason}
+                  onChange={(e) => setReassignReason(e.target.value)}
+                  rows={2}
+                  placeholder={isManager ? 'Required for managers. Why are you reassigning?' : 'Optional reason for reassignment'}
+                  className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs hover:border-gray-300 focus:border-green-500 focus:ring-2 focus:ring-green-500/15 outline-none transition-all resize-none"
+                />
+                {reasonRequired && (
+                  <p className="text-[11px] text-amber-600 font-semibold mt-1">
+                    Reason is required to reassign.
+                  </p>
+                )}
+                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-3 mb-2">Select Technician</p>
                 <div className="max-h-44 overflow-y-auto space-y-1">
                   <button onClick={() => handleAssign(null)}
                     className="w-full text-left text-xs px-3 py-2 rounded-xl hover:bg-orange-50 text-orange-600 font-bold transition-all">
                     ✕ Unassign
                   </button>
+                  <button
+                    onClick={() => handleReassign(null)}
+                    disabled={reasonRequired}
+                    title={reasonRequired ? 'Enter a reassignment reason first.' : 'Auto-assign to an available technician.'}
+                    className="w-full text-left text-xs px-3 py-2 rounded-xl hover:bg-green-50 text-green-700 font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Auto-assign to available technician
+                  </button>
                   {technicians.map((t) => (
-                    <button key={t.id} onClick={() => handleAssign(t.id)}
+                    <button
+                      key={t.id}
+                      onClick={() => handleReassign(t.id)}
+                      disabled={reasonRequired}
+                      title={reasonRequired ? 'Enter a reassignment reason first.' : 'Reassign to this technician.'}
                       className={`w-full text-left text-xs px-3 py-2 rounded-xl flex items-center gap-2 transition-all ${
                         job.assigned_technician === t.id
                           ? 'bg-green-50 text-green-700 font-bold border border-green-200'
                           : 'text-gray-700 hover:bg-gray-50'
-                      }`}>
+                      } ${reasonRequired ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    >
                       <Avatar name={`${t.first_name} ${t.last_name}`} size="sm" color="violet" />
                       {t.first_name} {t.last_name || t.username}
                     </button>
@@ -725,15 +783,20 @@ export const JobDetailPage = () => {
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
             <SectionHeader icon={Zap} title="Quick Actions" subtitle="Common job management actions" />
             <div className="flex flex-col gap-2">
+              {isReadOnlyTech && (
+                <div className="flex items-center gap-2 text-xs text-gray-500 bg-gray-50 border border-gray-100 rounded-xl px-3 py-2">
+                  <Shield size={12} /> Read-only: Actions are disabled for unassigned technicians.
+                </div>
+              )}
               {/* Notify Customer — always visible */}
-              <button onClick={handleNotify} disabled={notifying}
-                className="w-full flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-bold rounded-xl text-sm transition-all shadow-sm disabled:opacity-60">
+              <button onClick={handleNotify} disabled={notifying || isReadOnlyTech}
+                className="w-full flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-bold rounded-xl text-sm transition-all shadow-sm disabled:opacity-60 disabled:cursor-not-allowed">
                 {notifying
                   ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Notifying…</>
                   : <><Bell size={14} /> Notify Customer</>}
               </button>
 
-              {isStaff && !['complete','cancelled'].includes(job.status) && (
+              {canEdit && !['complete','cancelled'].includes(job.status) && (
                 <>
                   {job.status !== 'in_progress' && (
                     <button onClick={() => handleStatusChange('in_progress')}

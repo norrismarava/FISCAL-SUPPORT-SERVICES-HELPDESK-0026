@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
@@ -581,8 +582,8 @@ export const DashboardPage = () => {
       {/* ── Quick Actions ─────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {(isTechnician ? [
-          { to: '/tickets/new',       icon: Ticket,    label: 'New Ticket',    sub: 'Create support ticket' },
-          { to: '/jobs/new',          icon: Briefcase, label: 'New Job',       sub: 'Schedule service job' },
+          { to: '/tickets/new',       icon: Ticket,    label: 'New Ticket',    sub: 'Create support ticket', deny: true },
+          { to: '/jobs/new',          icon: Briefcase, label: 'New Job',       sub: 'Schedule service job', deny: true },
           { to: '/tickets?view=my',   icon: CheckCircle,label: 'My Tickets',   sub: 'View assigned tickets' },
           { to: '/jobs?view=my',      icon: Activity,  label: 'My Jobs',       sub: 'View assigned jobs' },
         ] : [
@@ -593,20 +594,39 @@ export const DashboardPage = () => {
             ? [{ to: '/workload',     icon: Activity,  label: 'Workload',      sub: 'Team capacity overview' }]
             : [{ to: '/quotations',   icon: DollarSign,label: 'Quotations',    sub: 'Manage quotations' }]
           ),
-        ]).map((a) => (
-          <Link key={a.to} to={a.to}
-            className="group flex items-center gap-3 p-4 rounded-2xl bg-white border border-gray-100 shadow-sm
-              hover:border-gray-200 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
-            <div className="w-9 h-9 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center flex-shrink-0">
-              <a.icon size={16} className="text-gray-500 group-hover:text-green-600 transition-colors" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <span className="text-sm font-semibold text-gray-700 group-hover:text-gray-900 transition-colors block truncate">{a.label}</span>
-              {a.sub && <span className="text-[11px] text-gray-400 truncate block">{a.sub}</span>}
-            </div>
-            <ChevronRight size={14} className="ml-auto text-gray-300 group-hover:text-gray-500 group-hover:translate-x-0.5 transition-all flex-shrink-0" />
-          </Link>
-        ))}
+        ]).map((a) => {
+          const Card = (
+            <>
+              <div className="w-9 h-9 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center flex-shrink-0">
+                <a.icon size={16} className="text-gray-500 group-hover:text-green-600 transition-colors" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <span className="text-sm font-semibold text-gray-700 group-hover:text-gray-900 transition-colors block truncate">{a.label}</span>
+                {a.sub && <span className="text-[11px] text-gray-400 truncate block">{a.sub}</span>}
+              </div>
+              <ChevronRight size={14} className="ml-auto text-gray-300 group-hover:text-gray-500 group-hover:translate-x-0.5 transition-all flex-shrink-0" />
+            </>
+          );
+          if (a.deny) {
+            return (
+              <button
+                key={a.to}
+                onClick={() => toast.error('Technicians cannot create new tickets or jobs.')}
+                className="group flex items-center gap-3 p-4 rounded-2xl bg-white border border-gray-100 shadow-sm
+                  hover:border-gray-200 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 text-left"
+              >
+                {Card}
+              </button>
+            );
+          }
+          return (
+            <Link key={a.to} to={a.to}
+              className="group flex items-center gap-3 p-4 rounded-2xl bg-white border border-gray-100 shadow-sm
+                hover:border-gray-200 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
+              {Card}
+            </Link>
+          );
+        })}
       </div>
 
     </div>

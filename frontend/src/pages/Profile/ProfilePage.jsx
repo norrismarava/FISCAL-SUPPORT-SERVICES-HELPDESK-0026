@@ -1,9 +1,86 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { userService } from '../../services/api';
 import { Input } from '../../components/ui/Input';
-import { User, Mail, Phone, Save, Shield, BadgeCheck, Building2, AtSign, ToggleLeft, ToggleRight, Cpu } from 'lucide-react';
+import {
+  User,
+  Mail,
+  Phone,
+  Save,
+  Shield,
+  BadgeCheck,
+  Building2,
+  AtSign,
+  ToggleLeft,
+  ToggleRight,
+  Cpu,
+  Camera,
+  Trash2,
+} from 'lucide-react';
+
+const MAX_ORIGINAL_SIZE = 5 * 1024 * 1024; // 5MB before processing
+const MAX_UPLOAD_SIZE = 2 * 1024 * 1024; // 2MB after processing
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+const resolveAvatarUrl = (url) => {
+  if (!url) return '';
+  if (url.startsWith('http')) return url;
+  const apiBase = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+  const root = apiBase.replace(/\/api\/?$/, '');
+  const normalized = url.startsWith('/') ? url : `/${url}`;
+  return `${root}${normalized}`;
+};
+
+const loadImage = (file) => new Promise((resolve, reject) => {
+  const img = new Image();
+  const objectUrl = URL.createObjectURL(file);
+  img.onload = () => {
+    URL.revokeObjectURL(objectUrl);
+    resolve(img);
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(objectUrl);
+    reject(new Error('Unable to read image file.'));
+  };
+  img.src = objectUrl;
+});
+
+const processAvatar = async (file) => {
+  if (!ALLOWED_TYPES.includes(file.type)) {
+    throw new Error('Only JPG, PNG, or WebP images are allowed.');
+  }
+  if (file.size > MAX_ORIGINAL_SIZE) {
+    throw new Error('Image is too large. Max 5MB before processing.');
+  }
+
+  const img = await loadImage(file);
+  const size = Math.min(img.width, img.height);
+  const sx = Math.round((img.width - size) / 2);
+  const sy = Math.round((img.height - size) / 2);
+  const target = 512;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = target;
+  canvas.height = target;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Unable to process image.');
+
+  ctx.drawImage(img, sx, sy, size, size, 0, 0, target, target);
+
+  const blob = await new Promise((resolve) => {
+    canvas.toBlob(resolve, 'image/jpeg', 0.9);
+  });
+
+  if (!blob) throw new Error('Unable to process image.');
+  if (blob.size > MAX_UPLOAD_SIZE) {
+    throw new Error('Processed image is too large. Try a smaller photo.');
+  }
+
+  const processedFile = new File([blob], 'avatar.jpg', { type: 'image/jpeg' });
+  const previewUrl = URL.createObjectURL(blob);
+  return { file: processedFile, previewUrl };
+};
 
 export const ProfilePage = () => {
   const { user, updateUser } = useAuth();
@@ -13,6 +90,10 @@ export const ProfilePage = () => {
     email: user?.email || '',
     phone: user?.phone || '',
   });
+  const [avatarFile, setAvatarFile] = useState(null);
+  const [avatarPreview, setAvatarPreview] = useState(resolveAvatarUrl(user?.avatar));
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
@@ -20,6 +101,17 @@ export const ProfilePage = () => {
   const [dutyLoading, setDutyLoading] = useState(false);
 
   const isFieldStaff = ['technician', 'admin', 'manager'].includes(user?.role);
+
+  useEffect(() => {
+    if (!avatarFile) {
+      setAvatarPreview(resolveAvatarUrl(user?.avatar));
+    }
+  }, [user?.avatar, avatarFile]);
+
+  useEffect(() => {
+    if (!avatarPreview?.startsWith('blob:')) return undefined;
+    return () => URL.revokeObjectURL(avatarPreview);
+  }, [avatarPreview]);
 
   const handleToggleDuty = async () => {
     setDutyLoading(true);
@@ -34,6 +126,39 @@ export const ProfilePage = () => {
     }
   };
 
+  const handleAvatarChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAvatarError('');
+    setAvatarBusy(true);
+    try {
+      const processed = await processAvatar(file);
+      setAvatarFile(processed.file);
+      setAvatarPreview(processed.previewUrl);
+    } catch (err) {
+      setAvatarFile(null);
+      setAvatarPreview(resolveAvatarUrl(user?.avatar));
+      setAvatarError(err.message || 'Unable to process image.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarError('');
+    setAvatarBusy(true);
+    try {
+      await updateUser({ avatar: null });
+      setAvatarFile(null);
+      setAvatarPreview('');
+      toast.success('Profile photo removed.');
+    } catch {
+      setAvatarError('Failed to remove profile photo.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -41,7 +166,18 @@ export const ProfilePage = () => {
     setLoading(true);
 
     try {
-      await updateUser(formData);
+      if (avatarFile) {
+        const payload = new FormData();
+        payload.append('first_name', formData.first_name);
+        payload.append('last_name', formData.last_name);
+        payload.append('email', formData.email);
+        payload.append('phone', formData.phone || '');
+        payload.append('avatar', avatarFile);
+        await updateUser(payload);
+        setAvatarFile(null);
+      } else {
+        await updateUser(formData);
+      }
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);
     } catch (err) {
@@ -60,26 +196,58 @@ export const ProfilePage = () => {
   return (
     <div className="max-w-4xl mx-auto space-y-5 animate-fade-in">
 
-      {/* ── Hero banner ── */}
+      {/* Hero banner */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
         <div className="flex items-center gap-5">
-          <div className="w-20 h-20 rounded-2xl bg-green-100 flex items-center justify-center text-green-700 text-3xl font-black flex-shrink-0">
-            {initials}
+          <div className="relative w-20 h-20 flex-shrink-0">
+            <div className="w-20 h-20 rounded-2xl bg-green-100 flex items-center justify-center text-green-700 text-3xl font-black overflow-hidden">
+              {avatarPreview ? (
+                <img src={avatarPreview} alt="Profile" className="w-full h-full object-cover" />
+              ) : (
+                initials
+              )}
+            </div>
+            <label className="absolute -bottom-2 -right-2 w-9 h-9 rounded-xl bg-white border border-gray-200 shadow-sm flex items-center justify-center cursor-pointer hover:bg-gray-50">
+              <Camera size={16} className="text-gray-500" />
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleAvatarChange}
+                disabled={avatarBusy}
+              />
+            </label>
           </div>
           <div>
             <h1 className="text-2xl font-black text-gray-900">{user?.first_name} {user?.last_name}</h1>
-            <p className="text-gray-400 text-sm capitalize mt-0.5">{user?.role} · {user?.email}</p>
+            <p className="text-gray-400 text-sm capitalize mt-0.5">{user?.role} - {user?.email}</p>
             <span className={`inline-flex items-center gap-1 mt-2 text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
               user?.is_active ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-600 border-red-200'
             }`}>
               <BadgeCheck size={11} /> {user?.is_active ? 'Active account' : 'Inactive'}
             </span>
+            {avatarFile && (
+              <p className="text-[11px] text-gray-400 mt-2">New photo selected - click "Save Changes" to apply.</p>
+            )}
+            {avatarError && (
+              <p className="text-[11px] text-red-600 mt-2">{avatarError}</p>
+            )}
+            <div className="flex items-center gap-2 mt-2">
+              <button
+                type="button"
+                onClick={handleRemoveAvatar}
+                disabled={avatarBusy || !avatarPreview}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 hover:text-red-600 disabled:opacity-40"
+              >
+                <Trash2 size={12} /> Remove photo
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* ── Edit Profile form ── */}
+        {/* Edit Profile form */}
         <div className="md:col-span-2 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-gray-100">
             <div className="flex items-center gap-2">
@@ -109,17 +277,17 @@ export const ProfilePage = () => {
                 <button type="submit" disabled={loading}
                   className="flex items-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm disabled:opacity-50">
                   {loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Save size={14} />}
-                  {loading ? 'Saving…' : 'Save Changes'}
+                  {loading ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
           </div>
         </div>
 
-        {/* ── Account info sidebar ── */}
+        {/* Account info sidebar */}
         <div className="space-y-4">
 
-          {/* On-duty toggle — technicians, admins, managers only */}
+          {/* On-duty toggle - technicians, admins, managers only */}
           {isFieldStaff && (
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100">
@@ -156,7 +324,7 @@ export const ProfilePage = () => {
                     <div className="flex flex-wrap gap-1.5">
                       {user.skills.map((s) => (
                         <span key={s} className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                          {s.replace(/_/g,' ')}
+                          {s.replace(/_/g, ' ')}
                         </span>
                       ))}
                     </div>
@@ -206,7 +374,7 @@ export const ProfilePage = () => {
                   </div>
                   <div>
                     <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{label}</p>
-                    <p className={`text-sm font-semibold text-gray-800 mt-0.5 ${cap ? 'capitalize' : ''}`}>{value || '—'}</p>
+                    <p className={`text-sm font-semibold text-gray-800 mt-0.5 ${cap ? 'capitalize' : ''}`}>{value || '-'}</p>
                   </div>
                 </div>
               ))}

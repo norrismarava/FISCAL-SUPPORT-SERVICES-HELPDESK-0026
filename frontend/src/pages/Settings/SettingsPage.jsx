@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { authService, twoFactorService } from '../../services/api';
 import { Input } from '../../components/ui/Input';
 import { Lock, Save, ShieldCheck, ShieldOff, QrCode, CheckCircle2, AlertTriangle, Settings } from 'lucide-react';
@@ -95,8 +96,15 @@ export const SettingsPage = () => {
             <button type="submit" disabled={loading}
               className="flex items-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm disabled:opacity-50">
               {loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Save size={14} />}
-              {loading ? 'Updating…' : 'Update Password'}
+              {loading ? 'Updating...' : 'Update Password'}
             </button>
+          </div>
+          <div className="text-xs text-gray-400 pt-1">
+            Forgot your current password? 
+            <Link to="/forgot-password" className="text-green-600 font-semibold hover:text-green-700">
+              Send a reset link
+            </Link>
+            .
           </div>
         </form>
       </GlassSection>

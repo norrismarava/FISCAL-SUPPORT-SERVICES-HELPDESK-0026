@@ -127,6 +127,7 @@ const KanbanColumn = ({ col, tickets, onDragStart, onDrop, onDragOver }) => (
 export const TicketsPage = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const isTechnician = user?.role === 'technician';
   const [searchParams] = useSearchParams();
   const [view, setView] = useState('list'); // 'list' | 'kanban'
 
@@ -136,6 +137,14 @@ export const TicketsPage = () => {
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
   const viewParam = searchParams.get('view') || '';
+
+  const handleNewTicket = () => {
+    if (isTechnician) {
+      toast.error('Technicians cannot create new tickets.');
+      return;
+    }
+    navigate('/tickets/new');
+  };
 
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
@@ -375,10 +384,17 @@ export const TicketsPage = () => {
                   Showing {totalCount === 0 ? 0 : (page-1)*PAGE_SIZE+1} to {Math.min(page*PAGE_SIZE, totalCount)} of {totalCount} tickets
                 </p>
               </div>
-              <Link to="/tickets/new"
-                className="flex items-center gap-2 px-3.5 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-xs transition-all shadow-sm">
-                <Plus size={13} /> New Ticket
-              </Link>
+              {isTechnician ? (
+                <button onClick={handleNewTicket}
+                  className="flex items-center gap-2 px-3.5 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-xs transition-all shadow-sm">
+                  <Plus size={13} /> New Ticket
+                </button>
+              ) : (
+                <Link to="/tickets/new"
+                  className="flex items-center gap-2 px-3.5 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-xs transition-all shadow-sm">
+                  <Plus size={13} /> New Ticket
+                </Link>
+              )}
             </div>
 
             {loading ? (
@@ -506,10 +522,17 @@ export const TicketsPage = () => {
                   className="p-2 rounded-xl border border-gray-200 text-gray-500 hover:text-green-600 hover:border-green-300 transition-all">
                   <RefreshCw size={15} />
                 </button>
-                <Link to="/tickets/new"
-                  className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm">
-                  <Plus size={15} /> New Ticket
-                </Link>
+                {isTechnician ? (
+                  <button onClick={handleNewTicket}
+                    className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm">
+                    <Plus size={15} /> New Ticket
+                  </button>
+                ) : (
+                  <Link to="/tickets/new"
+                    className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm">
+                    <Plus size={15} /> New Ticket
+                  </Link>
+                )}
               </div>
             </div>
           </div>

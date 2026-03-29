@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ticketService, userService } from '../../services/api';
+import toast from 'react-hot-toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { Save, ArrowLeft, Ticket, User, Building2, Mail, Phone, MapPin, Tag, UserCheck } from 'lucide-react';
 
@@ -40,6 +41,12 @@ export const CreateTicketPage = () => {
     }
   }, [isStaff]);
 
+  const getTechNameById = (id) => {
+    const tech = technicians.find((t) => String(t.id) === String(id));
+    if (!tech) return null;
+    return `${tech.first_name || ''} ${tech.last_name || tech.username || ''}`.trim();
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -50,8 +57,18 @@ export const CreateTicketPage = () => {
       delete payload.assigned_to;
       if (!payload.service_type) delete payload.service_type;
       const ticket = await ticketService.create(payload);
+      let assignedName = ticket?.assigned_to_name || null;
       if (assignTo) {
-        try { await ticketService.assign(ticket.id, { assigned_to: assignTo }); } catch {}
+        try {
+          await ticketService.assign(ticket.id, { assigned_to: assignTo });
+          assignedName = getTechNameById(assignTo) || assignedName;
+        } catch {}
+      }
+      if (assignedName) {
+        const autoAssigned = !assignTo;
+        toast.success(`Ticket created successfully and ${autoAssigned ? 'auto-assigned' : 'assigned'} to ${assignedName}`);
+      } else {
+        toast.success('Ticket created successfully. Pending technician assignment.');
       }
       navigate(`/tickets/${ticket.id}`);
     } catch (err) {
@@ -188,26 +205,30 @@ export const CreateTicketPage = () => {
               <label className={lc}>Assign To (optional)</label>
               <select name="assigned_to" value={formData.assigned_to} onChange={handleChange} className={ic}>
                 <option value="">Unassigned — auto-route</option>
-                {technicians.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.first_name} {t.last_name || t.username}
-                  </option>
-                ))}
+                {technicians.length === 0 ? (
+                  <option value="" disabled>No technicians available</option>
+                ) : (
+                  technicians.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.first_name} {t.last_name || t.username}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           )}
         </div>
 
         {/* Actions */}
-        <div className="flex gap-3 pb-4">
+        <div className="sticky bottom-2 sm:bottom-4 md:bottom-6 z-10 -mx-1 px-1 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)] bg-[#f5f6fa]/95 backdrop-blur border border-gray-100 rounded-2xl shadow-sm flex flex-col sm:flex-row gap-3">
           <button type="submit" disabled={loading}
-            className="flex items-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm disabled:opacity-50">
+            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm disabled:opacity-50 w-full sm:w-auto">
             {loading
               ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Creating…</>
               : <><Save size={14} /> Create Ticket</>}
           </button>
           <button type="button" onClick={() => navigate(-1)}
-            className="px-5 py-2.5 border border-gray-200 text-gray-600 font-semibold rounded-xl text-sm hover:bg-gray-50 transition-colors">
+            className="px-5 py-2.5 border border-gray-200 text-gray-600 font-semibold rounded-xl text-sm hover:bg-gray-50 transition-colors w-full sm:w-auto">
             Cancel
           </button>
         </div>

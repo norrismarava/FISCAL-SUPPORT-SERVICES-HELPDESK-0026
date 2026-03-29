@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { dashboardService } from '../../services/api';
 import { DateRangePicker } from '../../components/common/DateRangePicker';
+import { useAuth } from '../../contexts/AuthContext';
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
@@ -61,6 +62,20 @@ const KpiCard = ({ label, value, sub, icon: Icon, accent = 'text-green-600', bg 
 
 const ChartTooltip = ({ active, payload, label }) => {
   if (!active || !payload?.length) return null;
+  if (!canViewReports) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center">
+        <div className="mx-auto mb-3 w-12 h-12 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-500">
+          <AlertTriangle size={20} />
+        </div>
+        <h2 className="text-lg font-black text-gray-900">Reports Access Restricted</h2>
+        <p className="text-sm text-gray-500 mt-2">
+          Reports are available to accounts, managers, and admins only.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-white border border-gray-200 rounded-xl shadow-lg px-3 py-2 text-xs">
       <p className="font-bold text-gray-700 mb-1">{label}</p>
@@ -211,6 +226,8 @@ const ScheduleForm = ({ initial, onSave, onCancel, loading }) => {
 };
 
 export const ReportsPage = () => {
+  const { user } = useAuth();
+  const canViewReports = ['admin', 'manager', 'accounts'].includes(user?.role);
   // ── Analytics state ────────────────────────────────────────────────────────
   const [stats, setStats]         = useState(null);
   const [dateRange, setDateRange] = useState(null);
@@ -288,7 +305,33 @@ export const ReportsPage = () => {
     catch { toast.error('Failed to send report'); }
   };
 
+  const parseErrorMessage = async (err, fallback) => {
+    const data = err?.response?.data;
+    if (!data) return fallback;
+    if (data instanceof Blob) {
+      try {
+        const text = await data.text();
+        if (!text) return fallback;
+        try {
+          const parsed = JSON.parse(text);
+          return parsed?.error || parsed?.detail || text;
+        } catch {
+          return text;
+        }
+      } catch {
+        return fallback;
+      }
+    }
+    if (typeof data === 'string') return data;
+    if (typeof data === 'object') return data.error || data.detail || fallback;
+    return fallback;
+  };
+
   const handleExport = async () => {
+    if (!canViewReports) {
+      toast.error('Reports are available to accounts, managers, and admins only.');
+      return;
+    }
     setExporting(true);
     try {
       const resp = await dashboardService.exportReport(exportForm);
@@ -298,18 +341,28 @@ export const ReportsPage = () => {
       a.download = `fss_report_${exportForm.interval}_${Date.now()}.${exportForm.format}`;
       a.click(); URL.revokeObjectURL(url);
       toast.success('Report exported');
-    } catch { toast.error('Export failed'); }
+    } catch (err) {
+      const msg = await parseErrorMessage(err, 'Export failed');
+      toast.error(msg);
+    }
     finally { setExporting(false); }
   };
 
   const handleGenerate = async () => {
+    if (!canViewReports) {
+      toast.error('Reports are available to accounts, managers, and admins only.');
+      return;
+    }
     if (!generateForm.recipients.trim()) { toast.error('Enter recipient emails'); return; }
     setGenerating(true);
     try {
       const recipients = generateForm.recipients.split(',').map((r) => r.trim()).filter(Boolean);
       const result = await dashboardService.generateReport({ ...generateForm, recipients });
       toast.success(`Report generated & emailed to ${result.recipients?.join(', ')}`);
-    } catch { toast.error('Failed to generate report'); }
+    } catch (err) {
+      const msg = await parseErrorMessage(err, 'Failed to generate report');
+      toast.error(msg);
+    }
     finally { setGenerating(false); }
   };
 

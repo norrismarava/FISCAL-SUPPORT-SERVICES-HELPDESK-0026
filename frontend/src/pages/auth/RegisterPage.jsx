@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { User, Mail, Lock, Phone, AtSign, Eye, EyeOff, CheckCircle2, Zap, BarChart2, Shield, Users } from 'lucide-react';
+import { User, Mail, Lock, Phone, AtSign, Eye, EyeOff, CheckCircle2, Zap, BarChart2, Shield, Users, Building2, Hash } from 'lucide-react';
+import fssLogo from '../../assets/FSSHELPDESKlooo.png';
 
 const FEATURES = [
   { icon: Zap,         text: 'Smart ticket routing & triage' },
@@ -50,6 +51,9 @@ export const RegisterPage = () => {
     first_name: '',
     last_name: '',
     phone: '',
+    company_name: '',
+    tin_number: '',
+    role: 'user',
   });
   const [showPwd, setShowPwd] = useState(false);
   const [showPwd2, setShowPwd2] = useState(false);
@@ -70,7 +74,7 @@ export const RegisterPage = () => {
     try {
       await register(formData);
       setSuccess(true);
-      setTimeout(() => navigate('/login'), 2000);
+      setTimeout(() => navigate('/pending-approval'), 1200);
     } catch (err) {
       const errorData = err.response?.data;
       if (errorData) {
@@ -111,9 +115,9 @@ export const RegisterPage = () => {
       {/* ── Left panel (branding) ── */}
       <div className="hidden lg:flex flex-col justify-between w-[44%] p-12 relative z-10">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center font-extrabold text-white text-sm flex-shrink-0"
-            style={{ background: 'linear-gradient(135deg, #16a34a, #059669)', boxShadow: '0 4px 16px rgba(22,163,74,0.5)' }}>
-            FSS
+          <div className="w-10 h-10 rounded-xl overflow-hidden bg-white flex items-center justify-center shadow-md flex-shrink-0"
+            style={{ boxShadow: '0 4px 16px rgba(22,163,74,0.35)' }}>
+            <img src={fssLogo} alt="Fiscal Support Services" className="w-full h-full object-contain" />
           </div>
           <div>
             <p className="text-white font-bold text-sm leading-tight">Fiscal Support Services</p>
@@ -160,8 +164,9 @@ export const RegisterPage = () => {
 
           {/* Mobile logo */}
           <div className="flex lg:hidden items-center gap-3 mb-8 justify-center">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-white text-xs"
-              style={{ background: 'linear-gradient(135deg, #16a34a, #059669)' }}>FSS</div>
+            <div className="w-9 h-9 rounded-xl overflow-hidden bg-white flex items-center justify-center shadow-md">
+              <img src={fssLogo} alt="Fiscal Support Services" className="w-full h-full object-contain" />
+            </div>
             <p className="text-white font-bold text-sm">Fiscal Support Services</p>
           </div>
 
@@ -180,8 +185,8 @@ export const RegisterPage = () => {
               style={{ background: 'rgba(255,255,255,0.07)', backdropFilter: 'blur(40px) saturate(1.5)', WebkitBackdropFilter: 'blur(40px) saturate(1.5)', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 32px 80px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.05)' }}>
 
               <div className="mb-6">
-                <h2 className="text-2xl font-black text-white mb-1">Create Account</h2>
-                <p className="text-sm" style={{ color: 'rgba(187,247,208,0.5)' }}>Join the Fiscal Support Services Helpdesk</p>
+                <h2 className="text-2xl font-black text-white mb-1">Create Client Account</h2>
+                <p className="text-sm" style={{ color: 'rgba(187,247,208,0.5)' }}>Client registrations are verified by admins before access is granted</p>
               </div>
 
               {error && (
@@ -216,11 +221,24 @@ export const RegisterPage = () => {
                   <GlassInput icon={Mail} type="email" name="email" value={formData.email} onChange={handleChange} placeholder="your@email.com" required />
                 </div>
 
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelCls}>Company Name</label>
+                    <GlassInput icon={Building2} name="company_name" value={formData.company_name} onChange={handleChange} placeholder="Your company / organisation" required />
+                  </div>
+                  <div>
+                    <label className={labelCls}>TIN Number</label>
+                    <GlassInput icon={Hash} name="tin_number" value={formData.tin_number} onChange={handleChange} placeholder="Tax Identification Number" required />
+                  </div>
+                </div>
+
                 <div>
                   <label className={labelCls}>Phone Number <span style={{ color: 'rgba(134,239,172,0.35)' }}>(optional)</span></label>
                   <GlassInput icon={Phone} type="tel" name="phone" value={formData.phone} onChange={handleChange} placeholder="+1 (555) 000-0000" />
                 </div>
-
+                <p className="text-[11px]" style={{ color: 'rgba(134,239,172,0.55)' }}>
+                  Client registrations are verified by admins before access is granted.
+                </p>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className={labelCls}>Password</label>
@@ -256,6 +274,12 @@ export const RegisterPage = () => {
                   Already have an account?{' '}
                   <Link to="/login" className="font-bold transition-all hover:opacity-80" style={{ color: '#4ade80' }}>
                     Sign in
+                  </Link>
+                </p>
+                <p className="text-xs mt-2" style={{ color: 'rgba(134,239,172,0.45)' }}>
+                  Back to portal?{' '}
+                  <Link to="/portal" className="font-bold transition-all hover:opacity-80" style={{ color: '#4ade80' }}>
+                    Go to main portal
                   </Link>
                 </p>
               </div>

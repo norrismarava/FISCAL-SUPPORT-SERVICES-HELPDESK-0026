@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { callLogService, userService, dashboardService } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -73,6 +73,8 @@ const TechAvatar = ({ name }) => {
 
 export const JobsPage = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const isTechnician = user?.role === 'technician';
   const [searchParams] = useSearchParams();
   const [jobs,           setJobs]          = useState([]);
   const [loading,        setLoading]       = useState(true);
@@ -181,6 +183,14 @@ export const JobsPage = () => {
   const from = (page-1)*PAGE_SIZE+1;
   const to   = Math.min(page*PAGE_SIZE, totalCount);
 
+  const handleNewJob = () => {
+    if (isTechnician) {
+      toast.error('Technicians cannot create new jobs.');
+      return;
+    }
+    navigate('/jobs/new');
+  };
+
   return (
     <div className="space-y-5 animate-fade-in">
 
@@ -206,10 +216,17 @@ export const JobsPage = () => {
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 text-gray-500 hover:bg-gray-100 text-sm font-medium transition-all">
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
             </button>
-            <Link to="/jobs/new"
-              className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm">
-              <Plus size={14} /> New Job
-            </Link>
+            {isTechnician ? (
+              <button onClick={handleNewJob}
+                className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm">
+                <Plus size={14} /> New Job
+              </button>
+            ) : (
+              <Link to="/jobs/new"
+                className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm">
+                <Plus size={14} /> New Job
+              </Link>
+            )}
           </div>
         </div>
       </div>

@@ -3,6 +3,10 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNotifications } from '../../contexts/NotificationContext';
 import { dashboardService } from '../../services/api';
+import toast from 'react-hot-toast';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import fssLogo from '../../assets/FSSHELPDESKlooo.png';
+import defaultAvatar from '../../assets/default-avatar.svg';
 import {
   LayoutDashboard, Ticket, Briefcase, Users, Settings, LogOut,
   Menu, X, Bell, User, Search, BarChart2, FileText, Shuffle,
@@ -13,6 +17,15 @@ import {
   Mail, UserCircle2, Layers, Globe, DollarSign, Plus
 } from 'lucide-react';
 import { formatRelativeTime } from '../../utils/formatters';
+
+const resolveAvatarUrl = (url) => {
+  if (!url) return '';
+  if (url.startsWith('http')) return url;
+  const apiBase = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
+  const root = apiBase.replace(/\/api\/?$/, '');
+  const normalized = url.startsWith('/') ? url : `/${url}`;
+  return `${root}${normalized}`;
+};
 
 /* ─── Sub-components ─────────────────────────────────────────────────────── */
 
@@ -112,7 +125,7 @@ const NOTIF_ICONS = {
 };
 
 /* ─── Command Palette ─────────────────────────────────────────────────────── */
-const CommandPalette = ({ onClose }) => {
+const CommandPalette = ({ onClose, isTechnician, onDenied }) => {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
@@ -138,7 +151,14 @@ const CommandPalette = ({ onClose }) => {
     { label: 'Workload', path: '/workload', icon: Activity },
   ];
 
-  const go = (path) => { navigate(path); onClose(); };
+  const go = (path) => {
+    if (isTechnician && (path === '/tickets/new' || path === '/jobs/new' || path === '/jobs/create')) {
+      onDenied?.();
+      return;
+    }
+    navigate(path);
+    onClose();
+  };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -215,13 +235,22 @@ export const Layout = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const notifRef = useRef(null);
   const userRef = useRef(null);
 
   const isActive = (path) =>
     location.pathname === path || location.pathname.startsWith(path + '/');
 
-  const handleLogout = async () => { await logout(); navigate('/login'); };
+  const handleLogout = () => {
+    setLogoutOpen(true);
+  };
+
+  const confirmLogout = async () => {
+    setLogoutOpen(false);
+    await logout();
+    navigate('/login');
+  };
 
   /* Close mobile nav on route change */
   useEffect(() => { setMobileNavOpen(false); }, [location.pathname]);
@@ -249,7 +278,14 @@ export const Layout = () => {
   const isAdmin = ['admin', 'manager'].includes(user?.role);
   const isFinance = ['admin', 'accounts', 'manager'].includes(user?.role);
   const isTechnician = user?.role === 'technician';
-  const userInitials = (user?.first_name?.[0] || '') + (user?.last_name?.[0] || user?.username?.[0] || '');
+  const avatarUrl = resolveAvatarUrl(user?.avatar);
+  const [avatarOk, setAvatarOk] = useState(true);
+
+  useEffect(() => {
+    setAvatarOk(true);
+  }, [avatarUrl]);
+
+  const avatarSrc = avatarUrl && avatarOk ? avatarUrl : defaultAvatar;
 
   /* Build breadcrumb segments from pathname */
   const breadcrumbSegments = location.pathname.split('/').filter(Boolean).map((seg, i, arr) => ({
@@ -266,8 +302,9 @@ export const Layout = () => {
           <aside className="relative z-10 w-[260px] h-full bg-white shadow-2xl flex flex-col overflow-y-auto animate-slide-in-left">
             <div className="flex items-center justify-between px-4 py-4 border-b border-gray-100">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl flex items-center justify-center font-extrabold text-white text-[10px] shadow-md"
-                  style={{ background: 'linear-gradient(135deg,#16a34a,#059669)' }}>FSS</div>
+                <div className="w-8 h-8 rounded-xl overflow-hidden shadow-md bg-white flex items-center justify-center">
+                  <img src={fssLogo} alt="Fiscal Support Services" className="w-full h-full object-contain" />
+                </div>
                 <div><p className="text-sm font-bold text-gray-900">Fiscal Support</p><p className="text-[10px] text-gray-400">Helpdesk Platform</p></div>
               </div>
               <button onClick={() => setMobileNavOpen(false)} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100">
@@ -275,6 +312,18 @@ export const Layout = () => {
               </button>
             </div>
             <nav className="flex-1 py-3 px-2 space-y-0.5">
+              {user?.role === 'user' ? (
+                <>
+                  <SectionLabel label="Client" collapsed={false} />
+                  <NavItem path="/portal/client" label="Client Dashboard" icon={LayoutDashboard} isActive={isActive('/portal/client')} collapsed={false} />
+                  <NavItem path="/tickets" label="My Tickets" icon={Ticket} isActive={isActive('/tickets')} collapsed={false} />
+                  <NavItem path="/notifications" label="Notifications" icon={Bell} badge={unreadCount} isActive={isActive('/notifications')} collapsed={false} />
+                  <SectionLabel label="Account" collapsed={false} />
+                  <NavItem path="/profile" label="My Profile" icon={User} isActive={isActive('/profile')} collapsed={false} />
+                  <NavItem path="/settings" label="Settings" icon={Settings} isActive={isActive('/settings')} collapsed={false} />
+                </>
+              ) : (
+                <>
               <SectionLabel label="Main" collapsed={false} />
               <NavItem path="/dashboard" label="Dashboard" icon={LayoutDashboard} isActive={isActive('/dashboard')} collapsed={false} />
               <NavGroup label="Tickets" icon={Ticket} collapsed={false} basePath="/tickets">
@@ -314,6 +363,8 @@ export const Layout = () => {
               <SectionLabel label="Account" collapsed={false} />
               <NavItem path="/profile" label="My Profile" icon={User} isActive={isActive('/profile')} collapsed={false} />
               <NavItem path="/settings" label="Settings" icon={Settings} isActive={isActive('/settings')} collapsed={false} />
+                </>
+              )}
             </nav>
             <div className="p-3 border-t border-gray-100">
               <button onClick={handleLogout}
@@ -332,8 +383,9 @@ export const Layout = () => {
       >
         {/* Logo */}
         <div className={`flex items-center gap-3 px-4 py-[18px] border-b border-gray-100 flex-shrink-0 ${collapsed ? 'justify-center px-3' : ''}`}>
-          <div className="w-9 h-9 flex-shrink-0 rounded-xl flex items-center justify-center font-extrabold text-white text-[11px] tracking-tight shadow-md"
-            style={{ background: 'linear-gradient(135deg,#16a34a,#059669)' }}>FSS</div>
+          <div className="w-9 h-9 flex-shrink-0 rounded-xl overflow-hidden shadow-md bg-white flex items-center justify-center">
+            <img src={fssLogo} alt="Fiscal Support Services" className="w-full h-full object-contain" />
+          </div>
           {!collapsed && (
             <div className="min-w-0">
               <p className="text-sm font-bold text-gray-900 leading-tight truncate">Fiscal Support</p>
@@ -345,9 +397,16 @@ export const Layout = () => {
         {/* User quick-card */}
         {!collapsed && (
           <div className="mx-3 mt-4 mb-1 flex items-center gap-2.5 p-2.5 rounded-xl bg-gradient-to-r from-gray-50 to-green-50/30 border border-gray-100/80 hover:border-green-100 transition-all duration-200">
-            <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-sm flex-shrink-0"
+            <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-white text-xs font-bold shadow-sm flex-shrink-0"
               style={{ background: 'linear-gradient(135deg,#16a34a,#059669)' }}>
-              {userInitials || <User size={12} />}
+              <img
+                src={avatarSrc}
+                alt="Profile"
+                className="w-full h-full object-cover"
+                onError={() => {
+                  if (avatarUrl && avatarOk) setAvatarOk(false);
+                }}
+              />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-gray-800 truncate">{user?.first_name} {user?.last_name}</p>
@@ -358,6 +417,18 @@ export const Layout = () => {
 
         {/* Nav */}
         <nav className={`flex-1 py-2 ${collapsed ? 'px-1.5' : 'px-2'} space-y-0.5`}>
+          {user?.role === 'user' ? (
+            <>
+              <SectionLabel label="Client" collapsed={collapsed} />
+          <NavItem path="/portal/client" label="Client Dashboard" icon={LayoutDashboard} isActive={isActive('/portal/client')} collapsed={collapsed} />
+              <NavItem path="/tickets" label="My Tickets" icon={Ticket} isActive={isActive('/tickets')} collapsed={collapsed} />
+              <NavItem path="/notifications" label="Notifications" icon={Bell} badge={unreadCount} isActive={isActive('/notifications')} collapsed={collapsed} />
+              <SectionLabel label="Account" collapsed={collapsed} />
+              <NavItem path="/profile" label="My Profile" icon={User} isActive={isActive('/profile')} collapsed={collapsed} />
+              <NavItem path="/settings" label="Settings" icon={Settings} isActive={isActive('/settings')} collapsed={collapsed} />
+            </>
+          ) : (
+            <>
           <SectionLabel label="Main" collapsed={collapsed} />
           <NavItem path="/dashboard"     label="Dashboard"          icon={LayoutDashboard} isActive={isActive('/dashboard')}     collapsed={collapsed} />
           <NavGroup label="Tickets" icon={Ticket} collapsed={collapsed} basePath="/tickets">
@@ -422,6 +493,8 @@ export const Layout = () => {
             <Globe size={16} className="flex-shrink-0" />
             {!collapsed && <span className="flex-1 truncate">Client Portal</span>}
           </a>
+            </>
+          )}
         </nav>
 
         {/* Bottom: Logout + collapse */}
@@ -554,9 +627,16 @@ export const Layout = () => {
             <div className="relative" ref={userRef}>
               <button onClick={() => setUserMenuOpen(!userMenuOpen)}
                 className="flex items-center gap-2.5 hover:opacity-90 transition-opacity">
-                <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shadow"
+                <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-white text-xs font-bold shadow"
                   style={{ background: 'linear-gradient(135deg,#16a34a,#059669)' }}>
-                  {userInitials || <User size={13} />}
+                  <img
+                    src={avatarSrc}
+                    alt="Profile"
+                    className="w-full h-full object-cover"
+                    onError={() => {
+                      if (avatarUrl && avatarOk) setAvatarOk(false);
+                    }}
+                  />
                 </div>
                 <div className="hidden sm:block text-left">
                   <p className="text-xs font-semibold text-gray-900 leading-tight">{user?.first_name} {user?.last_name}</p>
@@ -595,7 +675,7 @@ export const Layout = () => {
         </header>
 
         {/* ── Page Content ─────────────────────────────────────────────────── */}
-        <main className="flex-1 p-6 overflow-auto">
+        <main className="flex-1 p-6 overflow-auto pb-[calc(env(safe-area-inset-bottom)+96px)]">
           <div key={location.pathname} className="animate-page-enter">
             <Outlet />
           </div>
@@ -603,9 +683,25 @@ export const Layout = () => {
       </div>
 
       {/* ── Command Palette ───────────────────────────────────────────────── */}
-      {cmdOpen && <CommandPalette onClose={() => setCmdOpen(false)} />}
+      {cmdOpen && (
+        <CommandPalette
+          onClose={() => setCmdOpen(false)}
+          isTechnician={isTechnician}
+          onDenied={() => toast.error('Technicians cannot create new tickets or jobs.')}
+        />
+      )}
 
       {/* ── Floating Action Button (speed-dial) ─────────────────────────── */}
+      <ConfirmDialog
+        open={logoutOpen}
+        title="Sign out?"
+        message="You will be logged out of the helpdesk portal."
+        confirmText="Sign out"
+        cancelText="Stay logged in"
+        onConfirm={confirmLogout}
+        onCancel={() => setLogoutOpen(false)}
+      />
+
       <QuickActionFAB navigate={navigate} />
     </div>
   );
@@ -615,24 +711,43 @@ export const Layout = () => {
 const QuickActionFAB = ({ navigate }) => {
   const [open, setOpen] = useState(false);
   const location = useLocation();
+  const { user } = useAuth();
+  const isTechnician = user?.role === 'technician';
 
   useEffect(() => { setOpen(false); }, [location.pathname]);
 
   const actions = [
-    { Icon: Ticket,    label: 'New Ticket', path: '/tickets/new',  color: 'bg-blue-500 hover:bg-blue-600',   shadow: 'shadow-blue-200' },
-    { Icon: Briefcase, label: 'New Job',    path: '/jobs/create',  color: 'bg-purple-500 hover:bg-purple-600', shadow: 'shadow-purple-200' },
-    { Icon: Search,    label: 'Search',     path: null,            color: 'bg-amber-500 hover:bg-amber-600',  shadow: 'shadow-amber-200', onClick: () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true })) },
+    { Icon: Ticket,    label: 'New Ticket',    path: '/tickets/new',      color: 'bg-blue-500 hover:bg-blue-600',   shadow: 'shadow-blue-200' },
+    { Icon: Briefcase, label: 'New Job',       path: '/jobs/create',      color: 'bg-purple-500 hover:bg-purple-600', shadow: 'shadow-purple-200' },
+    { Icon: FileCheck, label: 'New Quotation', path: '/quotations/new',   color: 'bg-emerald-500 hover:bg-emerald-600', shadow: 'shadow-emerald-200' },
+    { Icon: Search,    label: 'Search',        path: null,                color: 'bg-amber-500 hover:bg-amber-600',  shadow: 'shadow-amber-200', onClick: () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true })) },
   ];
 
   return (
-    <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end gap-3">
+    <div
+      className="fixed right-6 z-40 flex flex-col items-end gap-3"
+      style={{ bottom: 'calc(env(safe-area-inset-bottom) + 64px)' }}
+    >
       {/* Speed-dial items */}
       <div className={`flex flex-col items-end gap-2 transition-all duration-200 ${
         open ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-4 pointer-events-none'
       }`}>
         {actions.map(({ Icon, label, path, color, shadow, onClick }, idx) => (
           <button key={label}
-            onClick={() => { setOpen(false); onClick ? onClick() : navigate(path); }}
+            onClick={() => {
+              if (isTechnician && (path === '/tickets/new' || path === '/jobs/create' || path === '/jobs/new')) {
+                toast.error('Technicians cannot create new tickets or jobs.');
+                setOpen(false);
+                return;
+              }
+              if (isTechnician && path === '/quotations/new') {
+                toast.error('Technicians cannot create quotations.');
+                setOpen(false);
+                return;
+              }
+              setOpen(false);
+              onClick ? onClick() : navigate(path);
+            }}
             style={{ animationDelay: `${idx * 60}ms` }}
             className={`animate-slide-in-right flex items-center gap-2.5 pl-3 pr-4 py-2 rounded-full text-white text-xs font-bold shadow-lg ${color} ${shadow} transition-all hover:scale-105 hover:-translate-y-0.5 active:scale-95`}>
             <div className="w-5 h-5 flex items-center justify-center">

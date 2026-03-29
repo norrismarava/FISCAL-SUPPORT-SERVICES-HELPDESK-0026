@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { callLogService, userService, contactService } from '../../services/api';
+import toast from 'react-hot-toast';
 import { Save, ArrowLeft, Briefcase, User, Mail, Phone, MapPin, Wrench, DollarSign, Calendar, UserCheck, Search, Loader, CheckCircle } from 'lucide-react';
 
 const FAULT_TYPES = [
@@ -117,6 +118,12 @@ export const CreateJobPage = () => {
     formData.payment_terms_type !== 'none' ||
     (parseFloat(formData.discount_amount) > 0);
 
+  const getTechNameById = (id) => {
+    const tech = technicians.find((t) => String(t.id) === String(id));
+    if (!tech) return null;
+    return `${tech.first_name || ''} ${tech.last_name || tech.username || ''}`.trim();
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -131,6 +138,15 @@ export const CreateJobPage = () => {
       if (!payload.discount_amount) delete payload.discount_amount;
       if (!payload.special_terms_notes) delete payload.special_terms_notes;
       const job = await callLogService.create(payload);
+      const assignedName =
+        job?.assigned_technician_name ||
+        (formData.assigned_technician ? getTechNameById(formData.assigned_technician) : null);
+      if (assignedName) {
+        const autoAssigned = !formData.assigned_technician;
+        toast.success(`Job created successfully and ${autoAssigned ? 'auto-assigned' : 'assigned'} to ${assignedName}`);
+      } else {
+        toast.success('Job created successfully. Pending technician assignment.');
+      }
       navigate(`/jobs/${job.id}`);
     } catch (err) {
       const d = err.response?.data;
@@ -152,7 +168,7 @@ export const CreateJobPage = () => {
     }
   };
 
-  const ic = "w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm hover:border-gray-300 focus:border-green-500 focus:ring-2 focus:ring-green-500/15 outline-none transition-all";
+  const ic = "w-full bg-white text-gray-900 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm hover:border-gray-300 focus:border-green-500 focus:ring-2 focus:ring-green-500/15 outline-none transition-all";
   const lc = "block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1.5";
 
   return (
@@ -309,11 +325,15 @@ export const CreateJobPage = () => {
             <label className={lc}>Assign Technician (optional)</label>
             <select name="assigned_technician" value={formData.assigned_technician} onChange={handleChange} className={ic}>
               <option value="">Unassigned — auto-route</option>
-              {technicians.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.first_name} {t.last_name || t.username}
-                </option>
-              ))}
+              {technicians.length === 0 ? (
+                <option value="" disabled>No technicians available</option>
+              ) : (
+                technicians.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.first_name} {t.last_name || t.username}
+                  </option>
+                ))
+              )}
             </select>
           </div>
         </div>
@@ -376,15 +396,15 @@ export const CreateJobPage = () => {
         </div>
 
         {/* Actions */}
-        <div className="flex gap-3 pb-4">
+        <div className="sticky bottom-2 sm:bottom-4 md:bottom-6 z-10 -mx-1 px-1 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)] bg-[#f5f6fa]/95 backdrop-blur border border-gray-100 rounded-2xl shadow-sm flex flex-col sm:flex-row gap-3">
           <button type="submit" disabled={loading}
-            className="flex items-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm disabled:opacity-50">
+            className="flex items-center justify-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-sm transition-all shadow-sm disabled:opacity-50 w-full sm:w-auto">
             {loading
               ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Creating…</>
               : <><Save size={14} /> Create Job</>}
           </button>
           <button type="button" onClick={() => navigate(-1)}
-            className="px-5 py-2.5 border border-gray-200 text-gray-600 font-semibold rounded-xl text-sm hover:bg-gray-50 transition-colors">
+            className="px-5 py-2.5 border border-gray-200 text-gray-600 font-semibold rounded-xl text-sm hover:bg-gray-50 transition-colors w-full sm:w-auto">
             Cancel
           </button>
         </div>
