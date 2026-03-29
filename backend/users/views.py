@@ -1,12 +1,29 @@
 from rest_framework import generics, viewsets, status
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.views import APIView
 from django.contrib.auth import get_user_model
 from django.db import models
-from django.core.mail import send_mail
+from django.db.models import Q
+from django.core.mail import send_mail, EmailMultiAlternatives
+from django.template.loader import render_to_string
+from django.template import TemplateDoesNotExist, TemplateSyntaxError
+from django.utils.html import strip_tags
+from django.utils import timezone
+import logging
 from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
+from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
+from django.utils.encoding import force_bytes, force_str
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+
+from tickets.models import SupportTicket
+from callogs.models import CallLog
+from quotations.models import Quotation
 
 from .models import Department, ClientProfile, Client, LeaveRequest, Notification
 from .serializers import (
@@ -19,10 +36,53 @@ from .serializers import (
 )
 from .permissions import IsAdmin, IsAdminOrManager
 from django.utils import timezone
+try:
+    from backend.email_utils import render_client_email
+except ModuleNotFoundError:
+    from email_utils import render_client_email
 
 User = get_user_model()
-ACTIVATABLE_ROLES = ['technician', 'accounts', 'manager', 'admin']
+ACTIVATABLE_ROLES = ['technician', 'accounts', 'manager', 'admin', 'user']
 MANAGER_ACTIVATABLE_ROLES = ['technician', 'accounts']
+logger = logging.getLogger(__name__)
+
+
+def _safe_render_email(template_name, context, fallback_text=''):
+    try:
+        html_message = render_to_string(template_name, context)
+        plain_message = strip_tags(html_message)
+        return html_message, plain_message
+    except (TemplateDoesNotExist, TemplateSyntaxError):
+        return '', fallback_text or 'Notification'
+
+
+def _verify_recaptcha_token(token):
+    """
+    Validate reCAPTCHA token when a secret is configured.
+    Returns True when validation passes or reCAPTCHA is not configured.
+    """
+    secret_key = (getattr(settings, 'RECAPTCHA_SECRET_KEY', '') or '').strip()
+    placeholders = {'', 'your-recaptcha-secret-key', 'test', 'skip'}
+    if secret_key.lower() in placeholders:
+        return True
+
+    if not token:
+        return False
+
+    try:
+        import requests
+        verify_url = 'https://www.google.com/recaptcha/api/siteverify'
+        response = requests.post(
+            verify_url,
+            data={'secret': secret_key, 'response': token},
+            timeout=5,
+        )
+        result = response.json()
+    except Exception:
+        # Fail open to avoid blocking when Google is unreachable.
+        return True
+
+    return bool(result.get('success'))
 
 
 class RegisterView(generics.CreateAPIView):
@@ -36,21 +96,181 @@ class RegisterView(generics.CreateAPIView):
     def perform_create(self, serializer):
         user = serializer.save()
 
-        # Internal staff registrations require admin review.
+        # All registrations require admin review/activation.
         if user.role in ACTIVATABLE_ROLES:
             admins = User.objects.filter(role='admin', is_active=True)
             admin_emails = [admin.email for admin in admins]
             if admin_emails:
-                send_mail(
-                    subject='New User Registration - Awaiting Activation',
-                    message=f'A new user has registered: {user.get_full_name()} ({user.email}). '
-                            f'Role: {user.get_role_display()}. Please review and activate their account.',
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    recipient_list=admin_emails,
-                    fail_silently=True,
+                profile = getattr(user, 'client_profile', None)
+                context = {
+                    'full_name': user.get_full_name() or user.username,
+                    'email': user.email,
+                    'company_name': getattr(profile, 'registration_company_name', '') if profile else '',
+                    'tin_number': getattr(profile, 'registration_tin_number', '') if profile else '',
+                    'admin_url': f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/admin",
+                    'logo_url': getattr(settings, 'EMAIL_LOGO_URL', ''),
+                    'year': timezone.now().year,
+                }
+                fallback_text = (
+                    'New registration awaiting activation.\n\n'
+                    f'Name: {context["full_name"]}\n'
+                    f'Email: {context["email"]}\n'
+                    f'Company: {context["company_name"]}\n'
+                    f'TIN: {context["tin_number"]}\n'
+                    f'Admin Portal: {context["admin_url"]}\n'
                 )
+                html_message, plain_message = _safe_render_email(
+                    'emails/new_registration_admin.html',
+                    context,
+                    fallback_text=fallback_text,
+                )
+                try:
+                    send_mail(
+                        subject='New Registration - Awaiting Activation',
+                        message=plain_message,
+                        from_email=settings.DEFAULT_FROM_EMAIL,
+                        recipient_list=admin_emails,
+                        fail_silently=True,
+                        html_message=html_message or None,
+                    )
+                except Exception:
+                    pass
         
         return user
+
+
+class ClientPortalSummaryView(APIView):
+    """
+    Client-only summary dashboard endpoint.
+    Returns recent tickets, jobs, quotations, and people who assisted.
+    """
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        if request.user.role != 'user':
+            raise PermissionDenied('Only client users can access the portal summary.')
+
+        email = (request.user.email or '').strip().lower()
+        client = (
+            Client.objects.filter(user=request.user).first()
+            or Client.objects.filter(email__iexact=email).first()
+        )
+
+        base_ticket_qs = SupportTicket.objects.filter(Q(user=request.user) | Q(email__iexact=email))
+        base_job_qs = CallLog.objects.filter(customer_email__iexact=email)
+        base_quote_qs = Quotation.objects.filter(
+            models.Q(client_email__iexact=email) | models.Q(client_email__icontains=email)
+        )
+
+        tickets_qs = (
+            base_ticket_qs
+            .select_related('assigned_to')
+            .prefetch_related('comments__author')
+            .order_by('-created_at')[:10]
+        )
+        jobs_qs = (
+            base_job_qs
+            .select_related('assigned_technician', 'created_by')
+            .order_by('-created_at')[:10]
+        )
+        quotes_qs = (
+            base_quote_qs
+            .select_related('created_by')
+            .order_by('-created_at')[:10]
+        )
+
+        tech_names = set()
+        job_creators = set()
+
+        tickets = []
+        for ticket in tickets_qs:
+            helped = []
+            seen = set()
+            if ticket.assigned_to and ticket.assigned_to.role in ['technician', 'manager', 'admin']:
+                name = ticket.assigned_to.get_full_name() or ticket.assigned_to.username
+                if name:
+                    seen.add(name)
+                    helped.append(name)
+            for comment in ticket.comments.select_related('author').all():
+                author = comment.author
+                if author and author.role in ['technician', 'manager', 'admin']:
+                    name = author.get_full_name() or author.username
+                    if name and name not in seen:
+                        seen.add(name)
+                        helped.append(name)
+            for name in helped:
+                tech_names.add(name)
+
+            tickets.append({
+                'id': ticket.id,
+                'ticket_number': ticket.ticket_number,
+                'subject': ticket.subject or ticket.company_name or 'Support Ticket',
+                'status': ticket.status,
+                'priority': ticket.priority,
+                'assigned_to_name': ticket.assigned_to.get_full_name() if ticket.assigned_to else None,
+                'technicians_helped': helped,
+                'created_at': ticket.created_at,
+                'updated_at': ticket.updated_at,
+                'solved_at': ticket.solved_at,
+                'reopened_at': ticket.reopened_at,
+            })
+
+        jobs = []
+        for job in jobs_qs:
+            assigned_name = job.assigned_technician.get_full_name() if job.assigned_technician else None
+            creator_name = job.created_by.get_full_name() if job.created_by else None
+            if assigned_name:
+                tech_names.add(assigned_name)
+            if creator_name:
+                job_creators.add(creator_name)
+            jobs.append({
+                'id': job.id,
+                'job_number': job.job_number,
+                'customer_name': job.customer_name,
+                'fault_type': job.get_fault_type_display() if job.fault_type else '',
+                'status': job.status,
+                'assigned_technician_name': assigned_name,
+                'created_by_name': creator_name,
+                'booking_date': job.booking_date,
+                'created_at': job.created_at,
+                'completed_at': job.completed_at,
+                'resolution_date': job.resolution_date,
+                'resolution_time': job.resolution_time,
+            })
+
+        quotations = [
+            {
+                'id': q.id,
+                'reference': q.reference,
+                'status': q.status,
+                'currency': q.currency,
+                'total_amount': q.total_amount,
+                'created_by_name': q.created_by.get_full_name() if q.created_by else None,
+                'sent_at': q.sent_at,
+                'created_at': q.created_at,
+            }
+            for q in quotes_qs
+        ]
+
+        return Response({
+            'client': {
+                'name': client.full_name if client else request.user.get_full_name(),
+                'email': email,
+                'phone': client.phone if client else request.user.phone,
+                'company_name': client.company_name if client else None,
+                'tin_number': client.tin_number if client else None,
+            },
+            'counts': {
+                'tickets': base_ticket_qs.count(),
+                'jobs': base_job_qs.count(),
+                'quotations': base_quote_qs.count(),
+            },
+            'technicians_helped': sorted(tech_names),
+            'job_creators': sorted(job_creators),
+            'tickets': tickets,
+            'jobs': jobs,
+            'quotations': quotations,
+        })
 
 
 class UserProfileView(generics.RetrieveUpdateAPIView):
@@ -59,6 +279,7 @@ class UserProfileView(generics.RetrieveUpdateAPIView):
     """
     permission_classes = (IsAuthenticated,)
     serializer_class = UserProfileSerializer
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
     
     def get_object(self):
         return self.request.user
@@ -79,6 +300,104 @@ class PasswordChangeView(generics.GenericAPIView):
         return Response({
             'message': 'Password changed successfully.'
         }, status=status.HTTP_200_OK)
+
+
+class PasswordResetRequestView(APIView):
+    """
+    Send a password reset email for any user (client or staff).
+    Always returns a generic success response to avoid user enumeration.
+    """
+    permission_classes = (AllowAny,)
+
+    def post(self, request):
+        email = (request.data.get('email') or '').strip().lower()
+        if not email:
+            return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        recaptcha_token = request.data.get('recaptcha_token') or ''
+        if not _verify_recaptcha_token(recaptcha_token):
+            return Response({'error': 'reCAPTCHA verification failed.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = User.objects.filter(email__iexact=email).first()
+        if user:
+            token = default_token_generator.make_token(user)
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+            reset_url = f'{frontend_url}/reset-password?uid={uid}&token={token}'
+            greeting = f'Hello {user.get_full_name() or user.username or "there"}'
+            details = [
+                {'label': 'Account Email', 'value': user.email},
+                {'label': 'Role', 'value': user.get_role_display() if hasattr(user, "get_role_display") else user.role},
+            ]
+            html_message, plain_message = render_client_email(
+                title='Reset Your Password',
+                greeting=greeting,
+                intro='We received a request to reset your password.',
+                details=details,
+                cta_label='Reset Password',
+                cta_url=reset_url,
+                note='If you did not request a reset, please ignore this email.',
+            )
+
+            try:
+                from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', '') or getattr(settings, 'EMAIL_HOST_USER', '')
+                message = EmailMultiAlternatives(
+                    subject='Password Reset Request',
+                    body=plain_message,
+                    from_email=from_email,
+                    to=[user.email],
+                )
+                if html_message:
+                    message.attach_alternative(html_message, 'text/html')
+                message.send(fail_silently=False)
+            except Exception as exc:
+                logger.exception('Password reset email failed to send')
+                return Response(
+                    {'error': 'Unable to send password reset email right now. Please contact support.'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        return Response({
+            'message': 'If an account exists for that email, a password reset link has been sent.'
+        }, status=status.HTTP_200_OK)
+
+
+class PasswordResetConfirmView(APIView):
+    """
+    Confirm password reset using uid + token.
+    """
+    permission_classes = (AllowAny,)
+
+    def post(self, request):
+        uid = (request.data.get('uid') or '').strip()
+        token = (request.data.get('token') or '').strip()
+        password = request.data.get('password') or ''
+        confirm = request.data.get('confirm_password') or request.data.get('confirm') or ''
+
+        if not uid or not token:
+            return Response({'error': 'Invalid or missing reset token.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not password:
+            return Response({'error': 'New password is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if confirm and password != confirm:
+            return Response({'error': 'Passwords do not match.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            user_id = force_str(urlsafe_base64_decode(uid))
+            user = User.objects.filter(pk=user_id).first()
+        except Exception:
+            user = None
+
+        if not user or not default_token_generator.check_token(user, token):
+            return Response({'error': 'The reset link is invalid or has expired.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            validate_password(password, user=user)
+        except DjangoValidationError as exc:
+            return Response({'error': exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(password)
+        user.save(update_fields=['password'])
+        return Response({'message': 'Password reset successfully. You can now sign in.'}, status=status.HTTP_200_OK)
 
 
 class UserViewSet(viewsets.ModelViewSet):
@@ -145,16 +464,35 @@ class UserViewSet(viewsets.ModelViewSet):
         user.activate(request.user)
         
         # Send activation email to user
-        send_mail(
-            subject='Your Account Has Been Activated',
-            message=f'Hello {user.get_full_name()},\n\n'
-                    f'Your account has been activated by an administrator. '
-                    f'You can now log in to the FSSHELPDESK system.\n\n'
-                    f'Best regards,\nFSSHELPDESK Team',
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            fail_silently=True,
+        context = {
+            'full_name': user.get_full_name(),
+            'login_url': f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/login",
+            'support_email': settings.DEFAULT_FROM_EMAIL,
+            'logo_url': getattr(settings, 'EMAIL_LOGO_URL', ''),
+            'year': timezone.now().year,
+        }
+        fallback_text = (
+            f'Hello {context.get("full_name") or "there"},\n\n'
+            'Your client account has been approved. You can now sign in:\n'
+            f'{context.get("login_url")}\n\n'
+            f'If you have questions, contact support at {context.get("support_email")}.\n'
         )
+        html_message, plain_message = _safe_render_email(
+            'emails/activation.html',
+            context,
+            fallback_text=fallback_text,
+        )
+        try:
+            send_mail(
+                subject='Your Account Has Been Activated',
+                message=plain_message,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[user.email],
+                fail_silently=True,
+                html_message=html_message or None,
+            )
+        except Exception:
+            pass
         
         serializer = self.get_serializer(user)
         return Response(serializer.data)
@@ -174,10 +512,7 @@ class UserViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN
             )
         user.is_active = False
-        user.is_activated = False
-        user.activated_at = None
-        user.activated_by = None
-        user.save()
+        user.save(update_fields=['is_active'])
         
         serializer = self.get_serializer(user)
         return Response(serializer.data)

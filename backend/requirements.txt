@@ -10,9 +10,9 @@ redis==5.0.1
 django-filter==23.3
 drf-nested-routers==0.93.4
 requests==2.32.5
-reportlab==4.2.5
+reportlab>=4.4.3
+openpyxl>=3.1.2
 chardet>=3.0.2,<6
 pyotp==2.9.0
 qrcode[pil]==7.4.2
-
 

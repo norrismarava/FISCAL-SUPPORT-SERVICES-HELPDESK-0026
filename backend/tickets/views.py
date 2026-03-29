@@ -13,7 +13,13 @@ from django.conf import settings
 import uuid
 
 from users.models import User, Notification
+from dashboard.models import RoutingRule
 from users.workitems import get_or_create_client_for_email, sync_ticket_work_item
+try:
+    from backend.email_utils import render_client_email
+except ModuleNotFoundError:
+    from email_utils import render_client_email
+from notifications.utils import notify_users
 from helpdesk_backend.assignment import (
     select_available_technician_for_ticket,
     get_overloaded_technicians,
@@ -192,11 +198,58 @@ def _resolve_preferred_technician_ids(usernames):
     )
 
 
+def _coerce_id_list(values):
+    cleaned = []
+    for raw in values or []:
+        try:
+            cleaned.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    return cleaned
+
+
+def _routing_rule_matches_ticket(rule, ticket):
+    match_value = _normalize_text(rule.match_value)
+    if not match_value:
+        return False
+
+    if rule.rule_type == 'customer':
+        blob = ' '.join([ticket.company_name or '', ticket.email or '', ticket.contact_person or ''])
+        return _match_contains(blob, match_value)
+    if rule.rule_type == 'service_type':
+        service_name = _normalize_text(getattr(ticket.service_type, 'name', ''))
+        return _match_contains(service_name, match_value)
+    if rule.rule_type == 'region':
+        return _match_contains(ticket.region or '', match_value)
+    if rule.rule_type == 'keyword':
+        ticket_text = ' '.join([ticket.subject or '', ticket.message or ''])
+        return _match_contains(ticket_text, match_value)
+    if rule.rule_type == 'priority':
+        return _normalize_text(ticket.priority) == match_value
+    return False
+
+
+def _resolve_routing_rule_for_ticket(ticket):
+    rules = (
+        RoutingRule.objects
+        .filter(is_active=True)
+        .filter(Q(applies_to='both') | Q(applies_to='ticket'))
+        .order_by('priority', 'id')
+    )
+    for rule in rules:
+        if _routing_rule_matches_ticket(rule, ticket):
+            preferred_ids = _coerce_id_list(rule.preferred_technician_ids)
+            preferred_only = rule.strategy == 'preferred_only'
+            strategy = rule.strategy if rule.strategy in ['least_load', 'round_robin'] else None
+            return rule, preferred_ids, strategy, preferred_only
+    return None, [], None, False
+
+
 class ServiceTypeViewSet(viewsets.ReadOnlyModelViewSet):
     """
     Public endpoint for service types
     """
-    queryset = ServiceType.objects.filter(is_active=True)
+    queryset = ServiceType.objects.filter(is_active=True).exclude(name__istartswith='_verify')
     serializer_class = ServiceTypeSerializer
     permission_classes = (AllowAny,)
 
@@ -231,13 +284,28 @@ class PublicTicketSubmissionView(generics.CreateAPIView):
     permission_classes = (AllowAny,)
     serializer_class = PublicTicketSubmissionSerializer
 
-    def _auto_assign_ticket(self, ticket):
+    def _auto_assign_ticket(self, ticket, triage=None, client=None):
+        triage = triage or {}
+        required_skills = triage.get('suggested_skills') or []
+        vip_hint = bool(triage.get('vip_hint'))
+        client = client or getattr(ticket, 'client', None)
+        is_vip = vip_hint or bool(getattr(client, 'is_vip', False))
+        account_manager_id = getattr(client, 'account_manager_id', None)
+
         preferred_usernames = _extract_preferred_usernames(ticket)
-        preferred_ids = _resolve_preferred_technician_ids(preferred_usernames)
-        strategy = getattr(settings, 'AUTO_ASSIGN_TICKET_STRATEGY', 'round_robin')
+        preferred_ids = set(_resolve_preferred_technician_ids(preferred_usernames))
+
+        rule, rule_ids, rule_strategy, preferred_only = _resolve_routing_rule_for_ticket(ticket)
+        preferred_ids.update(rule_ids)
+
+        strategy = rule_strategy or getattr(settings, 'AUTO_ASSIGN_TICKET_STRATEGY', 'round_robin')
         technician = select_available_technician_for_ticket(
-            preferred_user_ids=preferred_ids,
+            preferred_user_ids=list(preferred_ids),
             strategy=strategy,
+            required_skills=required_skills,
+            is_vip=is_vip,
+            account_manager_id=account_manager_id,
+            preferred_only=preferred_only,
         )
         if technician:
             ticket.assigned_to = technician
@@ -248,31 +316,51 @@ class PublicTicketSubmissionView(generics.CreateAPIView):
                 ticket=ticket,
                 event_type='auto_assigned',
                 description=f'Auto-assigned to {technician.get_full_name() or technician.username}',
-                metadata={'technician_id': technician.id, 'strategy': strategy},
+                metadata={
+                    'technician_id': technician.id,
+                    'strategy': strategy,
+                    'preferred_only': preferred_only,
+                    'routing_rule_id': rule.id if rule else None,
+                    'required_skills': required_skills,
+                    'vip': is_vip,
+                },
             )
-            if technician.email:
-                send_mail(
-                    subject=f'Ticket Assigned to You - #{ticket.ticket_number or ticket.ticket_id}',
-                    message=f'Hello {technician.get_full_name()},\n\n'
-                            f'A support ticket has been auto-assigned to you.\n\n'
-                            f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n'
-                            f'Company: {ticket.company_name}\n'
-                            f'Service Type: {ticket.service_type.name if ticket.service_type else "N/A"}\n'
-                            f'Priority: {ticket.get_priority_display()}\n\n'
-                            f'Best regards,\nFSSHELPDESK Team',
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    recipient_list=[technician.email],
-                    fail_silently=True,
-                )
+            notify_users(
+                [technician],
+                title=f'Ticket Assigned - #{ticket.ticket_number or ticket.ticket_id}',
+                message=(
+                    f'Hello {technician.get_full_name() or technician.username},\n\n'
+                    f'A support ticket has been auto-assigned to you.\n\n'
+                    f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n'
+                    f'Company: {ticket.company_name}\n'
+                    f'Service Type: {ticket.service_type.name if ticket.service_type else "N/A"}\n'
+                    f'Priority: {ticket.get_priority_display()}\n\n'
+                    f'Best regards,\nFSSHELPDESK Team'
+                ),
+                link=f'/tickets/{ticket.id}',
+                category='ticket_assignment',
+                channels=getattr(settings, 'ASSIGNMENT_NOTIFICATION_CHANNELS', None),
+            )
         else:
             ticket.status = 'unassigned'
             ticket.save(update_fields=['status', 'updated_at'])
-            enqueue_ticket(ticket, reason='threshold_full')
+            enqueue_ticket(ticket, reason='threshold_full' if not preferred_only else 'routing_rule_no_match')
+            unassigned_note = (
+                'Ticket left unassigned because routing rule restricted assignment.'
+                if preferred_only
+                else 'Ticket left unassigned because all technicians are at threshold.'
+            )
             _log_ticket_event(
                 ticket=ticket,
                 event_type='updated',
-                description='Ticket left unassigned because all technicians are at threshold.',
-                metadata={'strategy': strategy},
+                description=unassigned_note,
+                metadata={
+                    'strategy': strategy,
+                    'preferred_only': preferred_only,
+                    'routing_rule_id': rule.id if rule else None,
+                    'required_skills': required_skills,
+                    'vip': is_vip,
+                },
             )
             send_overload_notification(
                 get_overloaded_technicians(),
@@ -289,6 +377,17 @@ class PublicTicketSubmissionView(generics.CreateAPIView):
             ticket.priority = triage['suggested_priority']
             ticket.save(update_fields=['priority', 'updated_at'])
 
+        client = get_or_create_client_for_email(
+            email=ticket.email,
+            full_name=ticket.contact_person or ticket.company_name,
+            phone=ticket.phone,
+            address=ticket.address,
+            company_name=ticket.company_name,
+        )
+        if client and ticket.client_id != client.id:
+            ticket.client = client
+            ticket.save(update_fields=['client', 'updated_at'])
+
         _update_sla_state(ticket)
         _log_ticket_event(
             ticket=ticket,
@@ -296,20 +395,33 @@ class PublicTicketSubmissionView(generics.CreateAPIView):
             description='Ticket created via public submission.',
             metadata={'public_submission': True, 'triage': triage},
         )
-        assigned_technician = self._auto_assign_ticket(ticket)
+        assigned_technician = self._auto_assign_ticket(ticket, triage=triage, client=client)
         
         # Send confirmation email to customer
+        subject = f'Ticket Submitted - #{ticket.ticket_number or ticket.ticket_id}'
+        greeting = f'Hello {ticket.company_name or ticket.contact_person or "there"}'
+        details = [
+            {'label': 'Ticket ID', 'value': ticket.ticket_number or ticket.ticket_id},
+            {'label': 'Service Type', 'value': ticket.service_type.name if ticket.service_type else 'N/A'},
+            {'label': 'Priority', 'value': ticket.get_priority_display()},
+            {'label': 'Status', 'value': ticket.get_status_display()},
+        ]
+        html_message, plain_message = render_client_email(
+            title='Support Ticket Submitted',
+            greeting=greeting,
+            intro='We have received your support request and created a ticket for you.',
+            details=details,
+            cta_label='Track Ticket',
+            cta_url=f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/portal#check",
+            note='Use your ticket reference and email address to track progress from the public portal.',
+        )
         send_mail(
-            subject=f'Ticket Submitted - #{ticket.ticket_number or ticket.ticket_id}',
-            message=f'Hello {ticket.company_name},\n\n'
-                    f'Your support ticket has been successfully submitted.\n'
-                    f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n'
-                    f'Service Type: {ticket.service_type.name}\n\n'
-                    f'We will review your request and get back to you shortly.\n\n'
-                    f'Best regards,\nFSSHELPDESK Team',
+            subject=subject,
+            message=plain_message,
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[ticket.email],
             fail_silently=True,
+            html_message=html_message or None,
         )
         
         # Notify admins and technicians
@@ -333,6 +445,17 @@ class PublicTicketSubmissionView(generics.CreateAPIView):
                 recipient_list=staff_emails,
                 fail_silently=True,
             )
+
+        notify_users(
+            staff,
+            title=f'New Ticket - {ticket.ticket_number or ticket.ticket_id}',
+            message=f'Public ticket received: {ticket.subject or "No subject"}',
+            link=f'/tickets/{ticket.id}',
+            category='ticket',
+            channels=getattr(settings, 'STAFF_NOTIFICATION_CHANNELS', None),
+        )
+
+        sync_ticket_work_item(ticket)
         
         return ticket
 
@@ -450,14 +573,29 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
     ordering_fields = ['created_at', 'updated_at', 'priority']
     ordering = ['-created_at']
 
-    def _auto_assign_ticket(self, ticket, originator=None):
+    def _auto_assign_ticket(self, ticket, originator=None, triage=None, client=None):
+        triage = triage or {}
+        required_skills = triage.get('suggested_skills') or []
+        vip_hint = bool(triage.get('vip_hint'))
+        client = client or getattr(ticket, 'client', None)
+        is_vip = vip_hint or bool(getattr(client, 'is_vip', False))
+        account_manager_id = getattr(client, 'account_manager_id', None)
+
         preferred_usernames = _extract_preferred_usernames(ticket)
-        preferred_ids = _resolve_preferred_technician_ids(preferred_usernames)
-        strategy = getattr(settings, 'AUTO_ASSIGN_TICKET_STRATEGY', 'round_robin')
+        preferred_ids = set(_resolve_preferred_technician_ids(preferred_usernames))
+
+        rule, rule_ids, rule_strategy, preferred_only = _resolve_routing_rule_for_ticket(ticket)
+        preferred_ids.update(rule_ids)
+
+        strategy = rule_strategy or getattr(settings, 'AUTO_ASSIGN_TICKET_STRATEGY', 'round_robin')
 
         technician = select_available_technician_for_ticket(
-            preferred_user_ids=preferred_ids,
+            preferred_user_ids=list(preferred_ids),
             strategy=strategy,
+            required_skills=required_skills,
+            is_vip=is_vip,
+            account_manager_id=account_manager_id,
+            preferred_only=preferred_only,
         )
         if technician:
             ticket.assigned_to = technician
@@ -469,33 +607,53 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
                 user=originator,
                 event_type='auto_assigned',
                 description=f'Auto-assigned to {technician.get_full_name() or technician.username}',
-                metadata={'technician_id': technician.id, 'strategy': strategy},
+                metadata={
+                    'technician_id': technician.id,
+                    'strategy': strategy,
+                    'preferred_only': preferred_only,
+                    'routing_rule_id': rule.id if rule else None,
+                    'required_skills': required_skills,
+                    'vip': is_vip,
+                },
             )
-            if technician.email:
-                send_mail(
-                    subject=f'Ticket Assigned to You - #{ticket.ticket_number or ticket.ticket_id}',
-                    message=f'Hello {technician.get_full_name()},\n\n'
-                            f'A support ticket has been auto-assigned to you.\n\n'
-                            f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n'
-                            f'Company: {ticket.company_name}\n'
-                            f'Service Type: {ticket.service_type.name if ticket.service_type else "N/A"}\n'
-                            f'Priority: {ticket.get_priority_display()}\n\n'
-                            f'Best regards,\nFSSHELPDESK Team',
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    recipient_list=[technician.email],
-                    fail_silently=True,
-                )
+            notify_users(
+                [technician],
+                title=f'Ticket Assigned - #{ticket.ticket_number or ticket.ticket_id}',
+                message=(
+                    f'Hello {technician.get_full_name() or technician.username},\n\n'
+                    f'A support ticket has been auto-assigned to you.\n\n'
+                    f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n'
+                    f'Company: {ticket.company_name}\n'
+                    f'Service Type: {ticket.service_type.name if ticket.service_type else "N/A"}\n'
+                    f'Priority: {ticket.get_priority_display()}\n\n'
+                    f'Best regards,\nFSSHELPDESK Team'
+                ),
+                link=f'/tickets/{ticket.id}',
+                category='ticket_assignment',
+                channels=getattr(settings, 'ASSIGNMENT_NOTIFICATION_CHANNELS', None),
+            )
             return technician
 
         ticket.status = 'unassigned'
         ticket.save(update_fields=['status', 'updated_at'])
-        enqueue_ticket(ticket, reason='threshold_full')
+        enqueue_ticket(ticket, reason='threshold_full' if not preferred_only else 'routing_rule_no_match')
+        unassigned_note = (
+            'Ticket left unassigned because routing rule restricted assignment.'
+            if preferred_only
+            else 'Ticket left unassigned because all technicians are at threshold.'
+        )
         _log_ticket_event(
             ticket=ticket,
             user=originator,
             event_type='updated',
-            description='Ticket left unassigned because all technicians are at threshold.',
-            metadata={'strategy': strategy},
+            description=unassigned_note,
+            metadata={
+                'strategy': strategy,
+                'preferred_only': preferred_only,
+                'routing_rule_id': rule.id if rule else None,
+                'required_skills': required_skills,
+                'vip': is_vip,
+            },
         )
         send_overload_notification(
             get_overloaded_technicians(),
@@ -506,8 +664,8 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         
-        # Admins and managers see all tickets
-        if user.role in ['admin', 'manager']:
+        # Admins, managers, and accounts see all tickets
+        if user.role in ['admin', 'manager', 'accounts']:
             return SupportTicket.objects.all()
         
         # Technicians can view all tickets (read-only for non-assigned enforced on mutation endpoints).
@@ -597,21 +755,42 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
             description='Ticket created.',
             metadata={'public_submission': False},
         )
-        assigned_technician = self._auto_assign_ticket(ticket, originator=self.request.user)
+        assigned_technician = self._auto_assign_ticket(
+            ticket,
+            originator=self.request.user,
+            triage=triage,
+            client=client,
+        )
         # Ensure serializer.instance reflects post-create auto-assignment fields.
         ticket.refresh_from_db()
+        serializer.instance = ticket
         
         # Send notification to customer
+        subject = f'Ticket Created - #{ticket.ticket_number or ticket.ticket_id}'
+        greeting = f'Hello {ticket.company_name or ticket.contact_person or "there"}'
+        details = [
+            {'label': 'Ticket ID', 'value': ticket.ticket_number or ticket.ticket_id},
+            {'label': 'Status', 'value': ticket.get_status_display()},
+            {'label': 'Priority', 'value': ticket.get_priority_display()},
+            {'label': 'Assigned To', 'value': assigned_technician.get_full_name() if assigned_technician else 'Pending assignment'},
+        ]
+        portal_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+        html_message, plain_message = render_client_email(
+            title='Support Ticket Created',
+            greeting=greeting,
+            intro='Your support ticket has been created successfully.',
+            details=details,
+            cta_label='Open Client Portal',
+            cta_url=f'{portal_url}/portal/client',
+            note='You can track updates, jobs, and quotations anytime from your client portal.',
+        )
         send_mail(
-            subject=f'Ticket Created - #{ticket.ticket_number or ticket.ticket_id}',
-            message=f'Your support ticket has been created successfully.\n\n'
-                    f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n'
-                    f'Status: {ticket.get_status_display()}\n'
-                    f'Assigned To: {assigned_technician.get_full_name() if assigned_technician else "Pending assignment"}\n\n'
-                    f'Best regards,\nFSSHELPDESK Team',
+            subject=subject,
+            message=plain_message,
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[ticket.email],
             fail_silently=True,
+            html_message=html_message or None,
         )
 
         ticket_ref = ticket.ticket_number or str(ticket.ticket_id)
@@ -620,20 +799,35 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
             role__in=['technician', 'manager', 'admin'],
             is_active=True,
         ).exclude(id=self.request.user.id)
-        _create_in_app_notifications(
-            recipients=staff_recipients,
+        staff_emails = [user.email for user in staff_recipients if user.email]
+        if staff_emails:
+            send_mail(
+                subject=f'New Support Ticket - #{ticket_ref}',
+                message=(
+                    f'A new support ticket has been submitted.\n\n'
+                    f'Created By: {creator_name}\n'
+                    f'Company: {ticket.company_name}\n'
+                    f'Email: {ticket.email}\n'
+                    f'Phone: {ticket.phone or "N/A"}\n'
+                    f'Service Type: {ticket.service_type.name if ticket.service_type else "N/A"}\n'
+                    f'Priority: {ticket.get_priority_display()}\n'
+                    f'Subject: {ticket.subject or "No subject"}\n'
+                    f'Message: {ticket.message}\n\n'
+                    f'Assignment: {assigned_technician.get_full_name() if assigned_technician else "Unassigned"}\n\n'
+                    f'Please review this ticket in the staff portal.'
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=staff_emails,
+                fail_silently=True,
+            )
+        notify_users(
+            staff_recipients,
             title=f'New Ticket - {ticket_ref}',
             message=f'{creator_name} created ticket {ticket_ref}: {ticket.subject or "No subject"}',
             link=f'/tickets/{ticket.id}',
+            category='ticket',
+            channels=getattr(settings, 'STAFF_NOTIFICATION_CHANNELS', None),
         )
-
-        if assigned_technician:
-            _create_in_app_notifications(
-                recipients=[assigned_technician],
-                title=f'Ticket Assigned - {ticket_ref}',
-                message=f'You have been assigned ticket {ticket_ref}.',
-                link=f'/tickets/{ticket.id}',
-            )
         sync_ticket_work_item(ticket)
 
     def perform_update(self, serializer):
@@ -898,31 +1092,23 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
             },
         )
 
-        if chosen_technician.email:
-            send_mail(
-                subject=f'Ticket Assigned to You - #{ticket.ticket_number or ticket.ticket_id}',
-                message=f'Hello {chosen_technician.get_full_name() or chosen_technician.username},\n\n'
-                        f'A ticket has been manually assigned to you by {request.user.get_full_name() or request.user.username}.\n\n'
-                        f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n'
-                        f'Company: {ticket.company_name}\n'
-                        f'Priority: {ticket.get_priority_display()}\n'
-                        f'Subject: {ticket.subject or "N/A"}\n\n'
-                        f'Reassignment Reason: {reassignment_reason or "Not provided"}\n\n'
-                        f'Best regards,\nFSSHELPDESK Team',
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[chosen_technician.email],
-                fail_silently=True,
-            )
-
         ticket_ref = ticket.ticket_number or str(ticket.ticket_id)
-        _create_in_app_notifications(
-            recipients=[chosen_technician],
+        notify_users(
+            [chosen_technician],
             title=f'Ticket Assigned - {ticket_ref}',
             message=(
-                f'You were assigned ticket {ticket_ref} by '
-                f'{request.user.get_full_name() or request.user.username}.'
+                f'Hello {chosen_technician.get_full_name() or chosen_technician.username},\n\n'
+                f'A ticket has been manually assigned to you by {request.user.get_full_name() or request.user.username}.\n\n'
+                f'Ticket ID: {ticket_ref}\n'
+                f'Company: {ticket.company_name}\n'
+                f'Priority: {ticket.get_priority_display()}\n'
+                f'Subject: {ticket.subject or "N/A"}\n\n'
+                f'Reassignment Reason: {reassignment_reason or "Not provided"}\n\n'
+                f'Best regards,\nFSSHELPDESK Team'
             ),
             link=f'/tickets/{ticket.id}',
+            category='ticket_assignment',
+            channels=getattr(settings, 'ASSIGNMENT_NOTIFICATION_CHANNELS', None),
         )
         sync_ticket_work_item(ticket)
 
@@ -994,16 +1180,31 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
         )
         
         # Notify customer
+        solved_at = timezone.localtime(ticket.solved_at).strftime('%d %b %Y %H:%M') if ticket.solved_at else 'Just now'
+        subject = f'Ticket Solved - #{ticket.ticket_number or ticket.ticket_id}'
+        greeting = f'Hello {ticket.company_name or ticket.contact_person or "there"}'
+        details = [
+            {'label': 'Ticket ID', 'value': ticket.ticket_number or ticket.ticket_id},
+            {'label': 'Status', 'value': ticket.get_status_display()},
+            {'label': 'Solved At', 'value': solved_at},
+        ]
+        portal_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+        html_message, plain_message = render_client_email(
+            title='Support Ticket Solved',
+            greeting=greeting,
+            intro='Your support ticket has been marked as solved.',
+            details=details,
+            cta_label='Review Ticket',
+            cta_url=f'{portal_url}/portal/client',
+            note='If you need further assistance, you can reopen the ticket from your client portal.',
+        )
         send_mail(
-            subject=f'Ticket Solved - #{ticket.ticket_number or ticket.ticket_id}',
-            message=f'Hello {ticket.company_name},\n\n'
-                    f'Your support ticket has been marked as solved.\n\n'
-                    f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n\n'
-                    f'If you need further assistance, please reopen the ticket.\n\n'
-                    f'Best regards,\nFSSHELPDESK Team',
+            subject=subject,
+            message=plain_message,
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[ticket.email],
             fail_silently=True,
+            html_message=html_message or None,
         )
 
         if ticket.user_id:
@@ -1096,6 +1297,10 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
         count = qs.count()
         if count == 0:
             return Response({'error': 'No matching tickets found.'}, status=status.HTTP_404_NOT_FOUND)
+        if request.user.role == 'technician':
+            qs = qs.filter(assigned_to_id=request.user.id)
+            if qs.count() != count:
+                raise PermissionDenied('Technicians can only update tickets assigned to them.')
 
         if action_type == 'status_change':
             allowed = ['pending', 'open', 'solved', 'reopened', 'closed', 'unassigned']
@@ -1256,14 +1461,35 @@ class TicketCommentViewSet(viewsets.ModelViewSet):
         
         # Notify customer if comment is not internal
         if not comment.is_internal:
+            preview = (comment.content or '').strip()
+            if len(preview) > 200:
+                preview = preview[:197] + '...'
+            author_name = comment.author.get_full_name() or comment.author.username if comment.author else 'Support'
+            subject = f'New Comment on Ticket #{ticket.ticket_number or ticket.ticket_id}'
+            greeting = f'Hello {ticket.company_name or ticket.contact_person or "there"}'
+            details = [
+                {'label': 'Ticket ID', 'value': ticket.ticket_number or ticket.ticket_id},
+                {'label': 'From', 'value': author_name},
+                {'label': 'Message', 'value': preview or 'New update posted'},
+            ]
+            portal_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+            cta_url = f'{portal_url}/portal/client' if ticket.user_id else f'{portal_url}/portal#check'
+            html_message, plain_message = render_client_email(
+                title='New Ticket Update',
+                greeting=greeting,
+                intro='A new comment has been added to your ticket.',
+                details=details,
+                cta_label='View Ticket',
+                cta_url=cta_url,
+                note='Reply from your portal to keep the conversation moving.',
+            )
             send_mail(
-                subject=f'New Comment on Ticket #{ticket.ticket_number or ticket.ticket_id}',
-                message=f'A new comment has been added to your ticket.\n\n'
-                        f'Comment: {comment.content}\n\n'
-                        f'Best regards,\nFSSHELPDESK Team',
+                subject=subject,
+                message=plain_message,
                 from_email=settings.DEFAULT_FROM_EMAIL,
                 recipient_list=[ticket.email],
                 fail_silently=True,
+                html_message=html_message or None,
             )
 
             # In-app bell notification to ticket owner when staff posts public reply.
@@ -1278,27 +1504,28 @@ class TicketCommentViewSet(viewsets.ModelViewSet):
                     link=f'/tickets/{ticket.id}',
                 )
 
-        # In-app bell notifications for internal team when client posts feedback/message.
+        # In-app notification for the assigned technician when a client posts a follow-up.
         if self.request.user.role == 'user':
-            recipients = User.objects.filter(
-                role__in=['technician', 'manager', 'admin'],
-                is_active=True,
-            ).exclude(id=self.request.user.id)
+            recipients = []
+            if ticket.assigned_to and ticket.assigned_to.is_active:
+                recipients = [ticket.assigned_to]
+
             ticket_ref = ticket.ticket_number or str(ticket.ticket_id)
             message_preview = (comment.content or '').strip()
             if len(message_preview) > 140:
                 message_preview = f'{message_preview[:137]}...'
 
-            _create_in_app_notifications(
-                recipients=recipients,
-                title=f'Client Feedback - {ticket_ref}',
-                message=(
-                    f'Client {self.request.user.get_full_name() or self.request.user.username} '
-                    f'sent a message on ticket {ticket_ref}: "{message_preview}"'
-                ),
-                category='ticket_feedback',
-                link=f'/tickets/{ticket.id}',
-            )
+            if recipients:
+                _create_in_app_notifications(
+                    recipients=recipients,
+                    title=f'Client Follow-up - {ticket_ref}',
+                    message=(
+                        f'Client {self.request.user.get_full_name() or self.request.user.username} '
+                        f'sent a message on ticket {ticket_ref}: "{message_preview}"'
+                    ),
+                    category='ticket_feedback',
+                    link=f'/tickets/{ticket.id}',
+                )
 
 
 class TagViewSet(viewsets.ModelViewSet):
@@ -1375,4 +1602,3 @@ class TicketAttachmentViewSet(viewsets.ModelViewSet):
             description=f'Attachment uploaded: {attachment.filename}',
             metadata={'attachment_id': attachment.id, 'file_type': attachment.file_type},
         )
-

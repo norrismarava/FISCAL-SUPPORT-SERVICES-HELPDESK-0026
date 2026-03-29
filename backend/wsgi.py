@@ -8,9 +8,15 @@ https://docs.djangoproject.com/en/6.0/howto/deployment/wsgi/
 """
 
 import os
+import sys
+from pathlib import Path
 
 from django.core.wsgi import get_wsgi_application
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'backend.settings')
+base_dir = Path(__file__).resolve().parent.parent
+backend_dir = base_dir / 'backend'
+if backend_dir.exists():
+    sys.path.insert(0, str(backend_dir))
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'helpdesk_backend.settings')
 
 application = get_wsgi_application()

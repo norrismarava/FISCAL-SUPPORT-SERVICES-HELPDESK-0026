@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 from pathlib import Path
+import base64
 from decouple import config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -26,7 +27,7 @@ SECRET_KEY = config('SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config('DEBUG', default=False, cast=bool)
 
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1').split(',')
+ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1,10.219.220.97').split(',')
 
 
 # Application definition
@@ -55,7 +56,7 @@ ROOT_URLCONF = 'backend.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'backend' / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -86,13 +87,41 @@ DATABASES = {
 
 
 # Email Configuration
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_BACKEND = config('EMAIL_BACKEND', default='django.core.mail.backends.smtp.EmailBackend')
 EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
 EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
+EMAIL_USE_SSL = config('EMAIL_USE_SSL', default=False, cast=bool)
+EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=10, cast=int)
 EMAIL_HOST_USER = config('EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD')
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='noreply@fsshelpdesk.com')
+FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173')
+EMAIL_LOGO_URL = config('EMAIL_LOGO_URL', default='')
+EMAIL_LOGO_PATH = config('EMAIL_LOGO_PATH', default=str(BASE_DIR / 'backend' / 'templates' / 'emails' / 'logo.png'))
+COMPANY_NAME = config('COMPANY_NAME', default='Fiscal Support Services')
+COMPANY_ADDRESS = config('COMPANY_ADDRESS', default='36 East Road, Belgravia')
+COMPANY_PHONE = config('COMPANY_PHONE', default='04-703360/242 792 306')
+COMPANY_CONTACT = config('COMPANY_CONTACT', default='Brighton Zhou')
+COMPANY_EMAIL = config('COMPANY_EMAIL', default='finance@fiscalsupportservices.com')
+COMPANY_TIN = config('COMPANY_TIN', default='2000740537')
+COMPANY_VAT = config('COMPANY_VAT', default='220210215')
+COMPANY_LOGO_PATH = config('COMPANY_LOGO_PATH', default=str(BASE_DIR / 'backend' / 'templates' / 'emails' / 'logo.png'))
+
+# Inline email logo if a local file path is provided and no URL is set
+if not EMAIL_LOGO_URL and EMAIL_LOGO_PATH:
+    try:
+        logo_path = Path(EMAIL_LOGO_PATH)
+        if not logo_path.is_absolute():
+            logo_path = BASE_DIR / logo_path
+        if logo_path.exists():
+            encoded = base64.b64encode(logo_path.read_bytes()).decode('ascii')
+            EMAIL_LOGO_URL = f'data:image/png;base64,{encoded}'
+    except Exception:
+        EMAIL_LOGO_URL = EMAIL_LOGO_URL or ''
+
+# Staff self-registration access code (leave blank to disable staff self-registration)
+STAFF_REGISTRATION_CODE = config('STAFF_REGISTRATION_CODE', default='')
 
 
 # Password validation

@@ -37,16 +37,10 @@ class EmailOrUsernameTokenObtainPairSerializer(TokenObtainPairSerializer):
             if matched_user:
                 attrs[self.username_field] = getattr(matched_user, self.username_field)
 
-        # Backward-compatible fix for earlier client registrations that may not be activated.
-        if matched_user and matched_user.role == 'user' and (not matched_user.is_active or not matched_user.is_activated):
-            matched_user.is_active = True
-            matched_user.is_activated = True
-            matched_user.save(update_fields=['is_active', 'is_activated'])
-
         try:
             data = super().validate(attrs)
         except AuthenticationFailed:
-            if matched_user and matched_user.role in INTERNAL_ROLES and (not matched_user.is_active or not matched_user.is_activated):
+            if matched_user and (not matched_user.is_active or not matched_user.is_activated):
                 raise AuthenticationFailed('Account pending activation. Please contact an administrator.')
             raise
 

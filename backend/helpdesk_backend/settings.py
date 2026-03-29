@@ -2,6 +2,7 @@ from decouple import config
 from datetime import timedelta
 import os
 import json
+import base64
 from pathlib import Path
 from celery.schedules import crontab
 
@@ -57,7 +58,7 @@ ROOT_URLCONF = 'helpdesk_backend.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -173,9 +174,34 @@ EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
 EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
+EMAIL_USE_SSL = config('EMAIL_USE_SSL', default=False, cast=bool)
+EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=10, cast=int)
 EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default=EMAIL_HOST_USER)
+FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173')
+EMAIL_LOGO_URL = config('EMAIL_LOGO_URL', default='')
+EMAIL_LOGO_PATH = config('EMAIL_LOGO_PATH', default=str(BASE_DIR / 'templates' / 'emails' / 'logo.png'))
+COMPANY_NAME = config('COMPANY_NAME', default='Fiscal Support Services')
+COMPANY_ADDRESS = config('COMPANY_ADDRESS', default='36 East Road, Belgravia')
+COMPANY_PHONE = config('COMPANY_PHONE', default='04-703360/242 792 306')
+COMPANY_CONTACT = config('COMPANY_CONTACT', default='Brighton Zhou')
+COMPANY_EMAIL = config('COMPANY_EMAIL', default='finance@fiscalsupportservices.com')
+COMPANY_TIN = config('COMPANY_TIN', default='2000740537')
+COMPANY_VAT = config('COMPANY_VAT', default='220210215')
+COMPANY_LOGO_PATH = config('COMPANY_LOGO_PATH', default=str(BASE_DIR / 'templates' / 'emails' / 'logo.png'))
+
+# Inline email logo if a local file path is provided and no URL is set
+if not EMAIL_LOGO_URL and EMAIL_LOGO_PATH:
+    try:
+        logo_path = Path(EMAIL_LOGO_PATH)
+        if not logo_path.is_absolute():
+            logo_path = BASE_DIR / logo_path
+        if logo_path.exists():
+            encoded = base64.b64encode(logo_path.read_bytes()).decode('ascii')
+            EMAIL_LOGO_URL = f'data:image/png;base64,{encoded}'
+    except Exception:
+        EMAIL_LOGO_URL = EMAIL_LOGO_URL or ''
 
 # reCAPTCHA Settings
 RECAPTCHA_SECRET_KEY = config('RECAPTCHA_SECRET_KEY', default='')
@@ -241,6 +267,57 @@ JOB_STATUS_NOTIFY_EVENTS = [
 ]
 REPORT_ESTIMATED_COST_RATE = config('REPORT_ESTIMATED_COST_RATE', default=0.0, cast=float)
 REPORT_SECURE_LINK_MAX_AGE_SECONDS = config('REPORT_SECURE_LINK_MAX_AGE_SECONDS', default=86400, cast=int)
+
+# Multi-channel notification settings
+DEFAULT_NOTIFICATION_CHANNELS = [
+    c.strip().lower()
+    for c in config('DEFAULT_NOTIFICATION_CHANNELS', default='email,in_app').split(',')
+    if c.strip()
+]
+ASSIGNMENT_NOTIFICATION_CHANNELS = [
+    c.strip().lower()
+    for c in config('ASSIGNMENT_NOTIFICATION_CHANNELS', default='email,in_app').split(',')
+    if c.strip()
+]
+STAFF_NOTIFICATION_CHANNELS = [
+    c.strip().lower()
+    for c in config('STAFF_NOTIFICATION_CHANNELS', default='in_app,slack,teams').split(',')
+    if c.strip()
+]
+OVERLOAD_NOTIFICATION_CHANNELS = [
+    c.strip().lower()
+    for c in config('OVERLOAD_NOTIFICATION_CHANNELS', default='email,slack,teams').split(',')
+    if c.strip()
+]
+SLA_NOTIFICATION_CHANNELS = [
+    c.strip().lower()
+    for c in config('SLA_NOTIFICATION_CHANNELS', default='email,in_app,slack,teams').split(',')
+    if c.strip()
+]
+REPORT_NOTIFICATION_CHANNELS = [
+    c.strip().lower()
+    for c in config('REPORT_NOTIFICATION_CHANNELS', default='email,slack,teams').split(',')
+    if c.strip()
+]
+
+SLACK_WEBHOOK_URLS = [
+    u.strip()
+    for u in config('SLACK_WEBHOOK_URLS', default='').split(',')
+    if u.strip()
+]
+TEAMS_WEBHOOK_URLS = [
+    u.strip()
+    for u in config('TEAMS_WEBHOOK_URLS', default='').split(',')
+    if u.strip()
+]
+
+TWILIO_ACCOUNT_SID = config('TWILIO_ACCOUNT_SID', default='')
+TWILIO_AUTH_TOKEN = config('TWILIO_AUTH_TOKEN', default='')
+TWILIO_SMS_FROM = config('TWILIO_SMS_FROM', default='')
+TWILIO_WHATSAPP_FROM = config('TWILIO_WHATSAPP_FROM', default='')
+ENABLE_SMS_NOTIFICATIONS = config('ENABLE_SMS_NOTIFICATIONS', default=False, cast=bool)
+ENABLE_WHATSAPP_NOTIFICATIONS = config('ENABLE_WHATSAPP_NOTIFICATIONS', default=False, cast=bool)
+DEFAULT_PHONE_COUNTRY_CODE = config('DEFAULT_PHONE_COUNTRY_CODE', default='+263')
 
 # File Upload Settings
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5242880  # 5MB

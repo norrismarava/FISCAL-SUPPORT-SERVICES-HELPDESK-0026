@@ -11,10 +11,17 @@ from django.utils.dateparse import parse_date
 from django.core.mail import send_mail
 from django.conf import settings
 from django.http import HttpResponse
+import logging
 import csv
 
 from users.models import User, Notification
+from dashboard.models import RoutingRule
 from users.workitems import get_or_create_client_for_email, sync_job_work_item
+try:
+    from backend.email_utils import render_client_email
+except ModuleNotFoundError:
+    from email_utils import render_client_email
+from notifications.utils import notify_users
 from helpdesk_backend.assignment import (
     select_available_technician_for_job,
     get_overloaded_technicians,
@@ -31,6 +38,8 @@ from .serializers import (
     EngineerCommentSerializer, CallLogActivitySerializer
 )
 from .permissions import IsStaffUser, IsAccountsOrAdmin
+
+logger = logging.getLogger(__name__)
 
 
 class CallLogViewSet(viewsets.ModelViewSet):
@@ -64,6 +73,63 @@ class CallLogViewSet(viewsets.ModelViewSet):
     def _match_contains(self, haystack, needle):
         needle = self._normalize_text(needle)
         return bool(needle and needle in self._normalize_text(haystack))
+
+    def _coerce_id_list(self, values):
+        cleaned = []
+        for raw in values or []:
+            try:
+                cleaned.append(int(raw))
+            except (TypeError, ValueError):
+                continue
+        return cleaned
+
+    def _job_required_skills(self, call_log):
+        fault_key = self._normalize_text(getattr(call_log, 'fault_type', ''))
+        skills = []
+        if 'license' in fault_key or 'tax' in fault_key:
+            skills += ['sage_pastel', 'accounting_software', 'tax']
+        if 'install' in fault_key:
+            skills += ['hardware', 'software']
+        if 'support' in fault_key:
+            skills += ['general_support']
+        if 'smartmini' in fault_key:
+            skills += ['smartmini']
+        if 'makute' in fault_key:
+            skills += ['makute']
+        return list(dict.fromkeys([s for s in skills if s]))
+
+    def _routing_rule_matches_job(self, rule, call_log):
+        match_value = self._normalize_text(rule.match_value)
+        if not match_value:
+            return False
+
+        if rule.rule_type == 'customer':
+            blob = ' '.join([call_log.customer_name or '', call_log.customer_email or '', call_log.customer_phone or ''])
+            return self._match_contains(blob, match_value)
+        if rule.rule_type == 'fault_type':
+            return self._match_contains(getattr(call_log, 'fault_type', ''), match_value)
+        if rule.rule_type == 'service_type':
+            related_service = getattr(getattr(call_log, 'related_ticket', None), 'service_type', None)
+            service_name = self._normalize_text(getattr(related_service, 'name', ''))
+            return self._match_contains(service_name, match_value)
+        if rule.rule_type == 'keyword':
+            job_text = ' '.join([call_log.fault_description or '', call_log.special_terms_notes or ''])
+            return self._match_contains(job_text, match_value)
+        return False
+
+    def _resolve_routing_rule_for_job(self, call_log):
+        rules = (
+            RoutingRule.objects
+            .filter(is_active=True)
+            .filter(Q(applies_to='both') | Q(applies_to='job'))
+            .order_by('priority', 'id')
+        )
+        for rule in rules:
+            if self._routing_rule_matches_job(rule, call_log):
+                preferred_ids = self._coerce_id_list(rule.preferred_technician_ids)
+                preferred_only = rule.strategy == 'preferred_only'
+                return rule, preferred_ids, preferred_only
+        return None, [], False
 
     def _extract_preferred_job_usernames(self, call_log, originator=None):
         """
@@ -252,7 +318,15 @@ class CallLogViewSet(viewsets.ModelViewSet):
             User.objects.filter(username__in=preferred_usernames, role='technician', is_active=True).values_list('id', flat=True)
         )
 
-        technician = select_available_technician_for_job(preferred_user_ids=preferred_ids)
+        rule, rule_ids, preferred_only = self._resolve_routing_rule_for_job(call_log)
+        preferred_ids = list(dict.fromkeys([*preferred_ids, *rule_ids]))
+        required_skills = self._job_required_skills(call_log)
+
+        technician = select_available_technician_for_job(
+            preferred_user_ids=preferred_ids,
+            required_skills=required_skills,
+            preferred_only=preferred_only,
+        )
         if technician:
             call_log.assigned_technician = technician
             call_log.status = 'assigned'
@@ -262,24 +336,26 @@ class CallLogViewSet(viewsets.ModelViewSet):
                 call_log=call_log,
                 user=originator,
                 activity_type='assigned',
-                description=f'Auto-assigned to {technician.get_full_name()} based on requestor/category rules.'
+                description=f'Auto-assigned to {technician.get_full_name()} based on routing rules.'
             )
-            if technician.email:
-                send_mail(
-                    subject=f'Job Assigned to You - {call_log.job_number}',
-                    message=f'Hello {technician.get_full_name()},\n\n'
-                            f'A job has been auto-assigned to you.\n\n'
-                            f'Job Number: {call_log.job_number}\n'
-                            f'Customer: {call_log.customer_name}\n'
-                            f'Fault Type: {call_log.get_fault_type_display()}\n\n'
-                            f'Best regards,\nFSSHELPDESK Team',
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    recipient_list=[technician.email],
-                    fail_silently=True,
-                )
+            notify_users(
+                [technician],
+                title=f'Job Assigned - {call_log.job_number}',
+                message=(
+                    f'Hello {technician.get_full_name() or technician.username},\n\n'
+                    f'A job has been auto-assigned to you.\n\n'
+                    f'Job Number: {call_log.job_number}\n'
+                    f'Customer: {call_log.customer_name}\n'
+                    f'Fault Type: {call_log.get_fault_type_display()}\n\n'
+                    f'Best regards,\nFSSHELPDESK Team'
+                ),
+                link=f'/call-logs/{call_log.id}',
+                category='job_assignment',
+                channels=getattr(settings, 'ASSIGNMENT_NOTIFICATION_CHANNELS', None),
+            )
             return technician
 
-        enqueue_job(call_log, reason='threshold_full')
+        enqueue_job(call_log, reason='threshold_full' if not preferred_only else 'routing_rule_no_match')
         send_overload_notification(
             get_overloaded_technicians(),
             context='Job auto-assignment'
@@ -309,10 +385,62 @@ class CallLogViewSet(viewsets.ModelViewSet):
         return CallLogDetailSerializer
     
     def perform_create(self, serializer):
-        if self.request.user.role != 'accounts':
+        user = self.request.user
+        if user.role != 'accounts':
             raise PermissionDenied('Only Accounts users are allowed to create job cards.')
 
+        old_status = None
         call_log = serializer.save()
+        completion_transition = old_status != call_log.status and call_log.status == 'complete'
+        if completion_transition:
+            if not call_log.completed_at:
+                call_log.completed_at = timezone.now()
+                call_log.save(update_fields=['completed_at', 'updated_at'])
+
+            if call_log.resolution_notes:
+                EngineerComment.objects.create(
+                    call_log=call_log,
+                    engineer=user,
+                    comment=call_log.resolution_notes
+                )
+
+            subject = f'Job Completed - {call_log.job_number}'
+            greeting = f'Hello {call_log.customer_name or "there"}'
+            details = [
+                {'label': 'Job Number', 'value': call_log.job_number},
+                {'label': 'Fault Type', 'value': call_log.get_fault_type_display()},
+                {'label': 'Resolution Notes', 'value': call_log.resolution_notes or 'Completed'},
+            ]
+            portal_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+            html_message, plain_message = render_client_email(
+                title='Job Completed',
+                greeting=greeting,
+                intro='Your job has been completed successfully.',
+                details=details,
+                cta_label='View Job',
+                cta_url=f'{portal_url}/portal/client',
+                note='Thank you for your business. Let us know if you need anything else.',
+            )
+            send_mail(
+                subject=subject,
+                message=plain_message,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[call_log.customer_email],
+                fail_silently=True,
+                html_message=html_message or None,
+            )
+
+            customer_portal_users = User.objects.filter(
+                role='user',
+                email__iexact=call_log.customer_email,
+                is_active=True,
+            )
+            self._create_in_app_notifications(
+                recipients=customer_portal_users,
+                title=f'Job Completed - {call_log.job_number}',
+                message='Your job card has been marked as completed.',
+                link='/portal',
+            )
         client = call_log.client
         if not client:
             client = get_or_create_client_for_email(
@@ -328,6 +456,67 @@ class CallLogViewSet(viewsets.ModelViewSet):
 
         assigned_technician = self._auto_assign_job(call_log, originator=self.request.user)
         sync_job_work_item(call_log)
+
+        # Notify client (email + in-app) about job creation
+        recipient_email = (call_log.customer_email or '').strip()
+        if not recipient_email and call_log.client:
+            fallback_email = (call_log.client.email or '').strip()
+            if not fallback_email and getattr(call_log.client, 'user_id', None):
+                fallback_email = (call_log.client.user.email or '').strip()
+            if fallback_email:
+                recipient_email = fallback_email
+                call_log.customer_email = fallback_email
+                call_log.save(update_fields=['customer_email', 'updated_at'])
+
+        if recipient_email:
+            portal_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+            assigned_label = (
+                assigned_technician.get_full_name()
+                if assigned_technician else 'Pending assignment'
+            )
+            details = [
+                {'label': 'Job Number', 'value': call_log.job_number},
+                {'label': 'Status', 'value': call_log.get_status_display() if hasattr(call_log, 'get_status_display') else call_log.status},
+                {'label': 'Fault Type', 'value': call_log.get_fault_type_display()},
+                {'label': 'Assigned To', 'value': assigned_label},
+            ]
+            if call_log.booking_date:
+                details.append({'label': 'Date Booked', 'value': str(call_log.booking_date)})
+            if call_log.booking_time:
+                details.append({'label': 'Time Booked', 'value': str(call_log.booking_time)})
+
+            html_message, plain_message = render_client_email(
+                title='Job Created',
+                greeting=f'Hello {call_log.customer_name or "there"}',
+                intro='Your job has been logged successfully. You can follow updates in your client portal.',
+                details=details,
+                cta_label='View Job',
+                cta_url=f'{portal_url}/portal/client',
+                note='Thank you for choosing Fiscal Support Services.',
+            )
+            try:
+                send_mail(
+                    subject=f'Job Created - {call_log.job_number}',
+                    message=plain_message,
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=[recipient_email],
+                    fail_silently=True,
+                    html_message=html_message or None,
+                )
+            except Exception:
+                logger.exception('Failed to send job created email for %s', call_log.job_number)
+
+            customer_portal_users = User.objects.filter(
+                role='user',
+                email__iexact=recipient_email,
+                is_active=True,
+            )
+            self._create_in_app_notifications(
+                recipients=customer_portal_users,
+                title=f'Job Created - {call_log.job_number}',
+                message='Your job has been logged successfully.',
+                link='/portal',
+            )
         
         # Notify managers
         managers = User.objects.filter(role='manager', is_active=True)
@@ -352,22 +541,17 @@ class CallLogViewSet(viewsets.ModelViewSet):
             role__in=['technician', 'manager', 'admin'],
             is_active=True,
         ).exclude(id=self.request.user.id)
-        self._create_in_app_notifications(
-            recipients=staff_recipients,
+        notify_users(
+            staff_recipients,
             title=f'New Job Card - {call_log.job_number}',
             message=(
                 f'{self.request.user.get_full_name() or self.request.user.username} created job '
                 f'{call_log.job_number} for {call_log.customer_name}.'
             ),
             link=f'/call-logs/{call_log.id}',
+            category='job',
+            channels=getattr(settings, 'STAFF_NOTIFICATION_CHANNELS', None),
         )
-        if assigned_technician:
-            self._create_in_app_notifications(
-                recipients=[assigned_technician],
-                title=f'Job Assigned - {call_log.job_number}',
-                message=f'You have been assigned job {call_log.job_number}.',
-                link=f'/call-logs/{call_log.id}',
-            )
 
     def perform_update(self, serializer):
         user = self.request.user
@@ -421,7 +605,10 @@ class CallLogViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def my_jobs(self, request):
         """Get jobs assigned to current user"""
-        jobs = CallLog.objects.filter(assigned_technician=request.user)
+        if request.user.role in ['admin', 'manager', 'accounts']:
+            jobs = CallLog.objects.all()
+        else:
+            jobs = CallLog.objects.filter(assigned_technician=request.user)
 
         status_param = (request.query_params.get('status') or '').strip()
         if status_param and status_param != 'all':
@@ -594,30 +781,22 @@ class CallLogViewSet(viewsets.ModelViewSet):
             ),
         )
 
-        if chosen_technician.email:
-            send_mail(
-                subject=f'Job Assigned to You - {call_log.job_number}',
-                message=f'Hello {chosen_technician.get_full_name() or chosen_technician.username},\n\n'
-                        f'A job has been manually reassigned to you by '
-                        f'{request.user.get_full_name() or request.user.username}.\n\n'
-                        f'Job Number: {call_log.job_number}\n'
-                        f'Customer: {call_log.customer_name}\n'
-                        f'Fault Type: {call_log.get_fault_type_display()}\n'
-                        f'Reassignment Reason: {reassignment_reason or "Not provided"}\n\n'
-                        f'Best regards,\nFSSHELPDESK Team',
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[chosen_technician.email],
-                fail_silently=True,
-            )
-
-        self._create_in_app_notifications(
-            recipients=[chosen_technician],
+        notify_users(
+            [chosen_technician],
             title=f'Job Reassigned - {call_log.job_number}',
             message=(
-                f'{request.user.get_full_name() or request.user.username} reassigned '
-                f'job {call_log.job_number} to you.'
+                f'Hello {chosen_technician.get_full_name() or chosen_technician.username},\n\n'
+                f'A job has been manually reassigned to you by '
+                f'{request.user.get_full_name() or request.user.username}.\n\n'
+                f'Job Number: {call_log.job_number}\n'
+                f'Customer: {call_log.customer_name}\n'
+                f'Fault Type: {call_log.get_fault_type_display()}\n'
+                f'Reassignment Reason: {reassignment_reason or "Not provided"}\n\n'
+                f'Best regards,\nFSSHELPDESK Team'
             ),
             link=f'/call-logs/{call_log.id}',
+            category='job_assignment',
+            channels=getattr(settings, 'ASSIGNMENT_NOTIFICATION_CHANNELS', None),
         )
 
         serializer = CallLogDetailSerializer(call_log)
@@ -716,18 +895,30 @@ class CallLogViewSet(viewsets.ModelViewSet):
                     comment=resolution_notes
                 )
 
+            subject = f'Job Completed - {call_log.job_number}'
+            greeting = f'Hello {call_log.customer_name or "there"}'
+            details = [
+                {'label': 'Job Number', 'value': call_log.job_number},
+                {'label': 'Fault Type', 'value': call_log.get_fault_type_display()},
+                {'label': 'Resolution Notes', 'value': call_log.resolution_notes or 'Completed'},
+            ]
+            portal_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+            html_message, plain_message = render_client_email(
+                title='Job Completed',
+                greeting=greeting,
+                intro='Your job has been completed successfully.',
+                details=details,
+                cta_label='View Job',
+                cta_url=f'{portal_url}/portal/client',
+                note='Thank you for your business. Let us know if you need anything else.',
+            )
             send_mail(
-                subject=f'Job Completed - {call_log.job_number}',
-                message=f'Hello {call_log.customer_name},\n\n'
-                        f'Your job has been completed.\n\n'
-                        f'Job Number: {call_log.job_number}\n'
-                        f'Fault Type: {call_log.get_fault_type_display()}\n'
-                        f'Resolution Notes: {call_log.resolution_notes}\n\n'
-                        f'Thank you for your business.\n\n'
-                        f'Best regards,\nFSSHELPDESK Team',
+                subject=subject,
+                message=plain_message,
                 from_email=settings.DEFAULT_FROM_EMAIL,
                 recipient_list=[call_log.customer_email],
                 fail_silently=True,
+                html_message=html_message or None,
             )
 
             # If this customer has a portal account, raise in-app notification.
@@ -760,17 +951,30 @@ class CallLogViewSet(viewsets.ModelViewSet):
         """Manually notify customer about job completion"""
         call_log = self.get_object()
         
+        subject = f'Job Update - {call_log.job_number}'
+        greeting = f'Hello {call_log.customer_name or "there"}'
+        details = [
+            {'label': 'Job Number', 'value': call_log.job_number},
+            {'label': 'Status', 'value': call_log.get_status_display()},
+            {'label': 'Resolution Notes', 'value': call_log.resolution_notes or 'Update available'},
+        ]
+        portal_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+        html_message, plain_message = render_client_email(
+            title='Job Update',
+            greeting=greeting,
+            intro='We have an update on your job.',
+            details=details,
+            cta_label='View Job',
+            cta_url=f'{portal_url}/portal/client',
+            note='Reply from your portal if you need any clarification.',
+        )
         send_mail(
-            subject=f'Job Update - {call_log.job_number}',
-            message=f'Hello {call_log.customer_name},\n\n'
-                    f'We have an update on your job.\n\n'
-                    f'Job Number: {call_log.job_number}\n'
-                    f'Status: {call_log.get_status_display()}\n'
-                    f'Resolution Notes: {call_log.resolution_notes}\n\n'
-                    f'Best regards,\nFSSHELPDESK Team',
+            subject=subject,
+            message=plain_message,
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[call_log.customer_email],
             fail_silently=True,
+            html_message=html_message or None,
         )
         
         return Response({'message': 'Customer notified successfully.'})
@@ -795,21 +999,33 @@ class CallLogViewSet(viewsets.ModelViewSet):
         note = (request.data.get('note') or '').strip()
         invoice_number = (call_log.invoice_number or '').strip() or 'Pending'
 
+        completion_value = call_log.resolution_date or (timezone.localtime(call_log.completed_at).strftime('%d %b %Y') if call_log.completed_at else 'Completed')
+        subject = f'Invoice Sent - {call_log.job_number}'
+        greeting = f'Hello {call_log.customer_name or "there"}'
+        details = [
+            {'label': 'Job Number', 'value': call_log.job_number},
+            {'label': 'Invoice Number', 'value': invoice_number},
+            {'label': 'Amount Charged', 'value': f'{call_log.currency} {call_log.amount_charged}'},
+            {'label': 'Completion Date', 'value': completion_value},
+            {'label': 'Notes', 'value': note or 'N/A'},
+        ]
+        portal_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')
+        html_message, plain_message = render_client_email(
+            title='Invoice Sent',
+            greeting=greeting,
+            intro='Your invoice has been sent for the completed job.',
+            details=details,
+            cta_label='View Job',
+            cta_url=f'{portal_url}/portal/client',
+            note='Please contact us if you need any clarification.',
+        )
         send_mail(
-            subject=f'Invoice Sent - {call_log.job_number}',
-            message=(
-                f'Hello {call_log.customer_name},\n\n'
-                f'Your invoice has been sent for completed job {call_log.job_number}.\n\n'
-                f'Invoice Number: {invoice_number}\n'
-                f'Amount Charged: {call_log.currency} {call_log.amount_charged}\n'
-                f'Completion Date: {call_log.resolution_date or call_log.completed_at}\n'
-                f'Notes: {note or "N/A"}\n\n'
-                f'Please contact us if you need any clarification.\n\n'
-                f'Best regards,\nFSSHELPDESK Accounts Team'
-            ),
+            subject=subject,
+            message=plain_message,
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[call_log.customer_email],
             fail_silently=True,
+            html_message=html_message or None,
         )
 
         customer_portal_users = User.objects.filter(
@@ -897,7 +1113,12 @@ class EngineerCommentViewSet(viewsets.ModelViewSet):
         if user.role == 'technician':
             return CallLog.objects.all()
         if user.role == 'user':
-            return CallLog.objects.filter(created_by=user)
+            email = (user.email or '').strip()
+            if not email:
+                return CallLog.objects.none()
+            return CallLog.objects.filter(
+                Q(created_by=user) | Q(customer_email__iexact=email)
+            )
         return CallLog.objects.none()
     
     def get_queryset(self):
@@ -938,23 +1159,40 @@ class EngineerCommentViewSet(viewsets.ModelViewSet):
             description=f'{self.request.user.get_full_name()} added a comment'
         )
 
-        customer_portal_users = User.objects.filter(
-            role='user',
-            email__iexact=call_log.customer_email,
-            is_active=True,
-        )
-        notifications = [
-            Notification(
-                recipient=recipient,
-                title=f'Job Update - {call_log.job_number}',
-                message=(
-                    f'{self.request.user.get_full_name() or self.request.user.username} '
-                    f'added an update to your job card.'
-                ),
-                category='system',
-                link='/portal',
+        if self.request.user.role == 'user':
+            assigned = call_log.assigned_technician
+            if assigned and assigned.is_active:
+                message_preview = (comment.comment or '').strip()
+                if len(message_preview) > 140:
+                    message_preview = f'{message_preview[:137]}...'
+                Notification.objects.create(
+                    recipient=assigned,
+                    title=f'Client Follow-up - {call_log.job_number}',
+                    message=(
+                        f'Client {self.request.user.get_full_name() or self.request.user.username} '
+                        f'sent a follow-up on job {call_log.job_number}: \"{message_preview}\"'
+                    ),
+                    category='job_feedback',
+                    link=f'/call-logs/{call_log.id}',
+                )
+        else:
+            customer_portal_users = User.objects.filter(
+                role='user',
+                email__iexact=call_log.customer_email,
+                is_active=True,
             )
-            for recipient in customer_portal_users
-        ]
-        if notifications:
-            Notification.objects.bulk_create(notifications)
+            notifications = [
+                Notification(
+                    recipient=recipient,
+                    title=f'Job Update - {call_log.job_number}',
+                    message=(
+                        f'{self.request.user.get_full_name() or self.request.user.username} '
+                        f'added an update to your job card.'
+                    ),
+                    category='system',
+                    link='/portal',
+                )
+                for recipient in customer_portal_users
+            ]
+            if notifications:
+                Notification.objects.bulk_create(notifications)

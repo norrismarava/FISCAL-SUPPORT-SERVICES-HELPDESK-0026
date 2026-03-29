@@ -13,9 +13,12 @@ router.register(r'clients', views.ClientViewSet, basename='client')
 urlpatterns = [
     # PUBLIC endpoints - no authentication required
     path('users/register/', views.RegisterView.as_view(), name='register'),
+    path('password-reset/', views.PasswordResetRequestView.as_view(), name='password-reset'),
+    path('password-reset/confirm/', views.PasswordResetConfirmView.as_view(), name='password-reset-confirm'),
     path('users/me/', views.UserProfileView.as_view(), name='me'),
     path('profile/', views.UserProfileView.as_view(), name='profile'),
     path('change-password/', views.PasswordChangeView.as_view(), name='change-password'),
+    path('portal/summary/', views.ClientPortalSummaryView.as_view(), name='client-portal-summary'),
 
     # 2FA / TOTP endpoints
     path('2fa/setup/', totp_views.TotpSetupView.as_view(), name='totp-setup'),

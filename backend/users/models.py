@@ -113,6 +113,8 @@ class ClientProfile(models.Model):
     registration_address = models.TextField(blank=True)
     registration_username = models.CharField(max_length=150)
     registration_full_name = models.CharField(max_length=255, blank=True)
+    registration_company_name = models.CharField(max_length=255, blank=True)
+    registration_tin_number = models.CharField(max_length=100, blank=True)
     registration_role = models.CharField(max_length=20, default='user')
     source_ip = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.TextField(blank=True)
@@ -148,6 +150,7 @@ class Client(models.Model):
     phone = models.CharField(max_length=20, blank=True)
     address = models.TextField(blank=True)
     company_name = models.CharField(max_length=255, blank=True)
+    tin_number = models.CharField(max_length=100, blank=True)
     is_active = models.BooleanField(default=True)
 
     # VIP client fields

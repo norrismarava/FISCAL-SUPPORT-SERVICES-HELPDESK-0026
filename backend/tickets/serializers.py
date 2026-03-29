@@ -276,6 +276,55 @@ class PublicTicketSubmissionSerializer(serializers.ModelSerializer):
         
         return attrs
 
+    def get_client_ip(self, request):
+        """Get client IP address"""
+        if not request:
+            return ''
+        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+        if x_forwarded_for:
+            return x_forwarded_for.split(',')[0].strip()
+        return request.META.get('REMOTE_ADDR', '')
+
+    def check_ip_rate_limit(self, ip_address):
+        """Check if IP has exceeded rate limit (3 submissions per hour)"""
+        if not ip_address:
+            return
+        one_hour_ago = timezone.now() - timezone.timedelta(hours=1)
+        recent_submissions = SupportTicket.objects.filter(
+            ip_address=ip_address,
+            created_at__gte=one_hour_ago
+        ).count()
+        if recent_submissions >= 3:
+            raise serializers.ValidationError(
+                "Rate limit exceeded. You can submit up to 3 tickets per hour."
+            )
+
+    def check_email_rate_limit(self, email):
+        """Check if email has exceeded rate limit (5 submissions per day)"""
+        if not email:
+            return
+        one_day_ago = timezone.now() - timezone.timedelta(days=1)
+        recent_submissions = SupportTicket.objects.filter(
+            email=email,
+            created_at__gte=one_day_ago
+        ).count()
+        if recent_submissions >= 5:
+            raise serializers.ValidationError(
+                "Rate limit exceeded. You can submit up to 5 tickets per day."
+            )
+
+    def create(self, validated_data):
+        """Create public ticket submission"""
+        validated_data.pop('recaptcha_token', None)  # Remove reCAPTCHA token
+
+        request = self.context.get('request')
+        validated_data['ip_address'] = self.get_client_ip(request)
+        validated_data['is_public_submission'] = True
+        validated_data['status'] = 'pending'
+
+        ticket = SupportTicket.objects.create(**validated_data)
+        return ticket
+
 
 class PublicTicketStatusSerializer(serializers.ModelSerializer):
     """
@@ -328,54 +377,7 @@ class PublicTicketStatusSerializer(serializers.ModelSerializer):
             for job in jobs
         ]
     
-    def get_client_ip(self, request):
-        """Get client IP address"""
-        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-        if x_forwarded_for:
-            ip = x_forwarded_for.split(',')[0]
-        else:
-            ip = request.META.get('REMOTE_ADDR')
-        return ip
     
-    def check_ip_rate_limit(self, ip_address):
-        """Check if IP has exceeded rate limit (3 submissions per hour)"""
-        one_hour_ago = timezone.now() - timezone.timedelta(hours=1)
-        
-        recent_submissions = SupportTicket.objects.filter(
-            ip_address=ip_address,
-            created_at__gte=one_hour_ago
-        ).count()
-        
-        if recent_submissions >= 3:
-            raise serializers.ValidationError(
-                "Rate limit exceeded. You can submit up to 3 tickets per hour."
-            )
-    
-    def check_email_rate_limit(self, email):
-        """Check if email has exceeded rate limit (5 submissions per day)"""
-        one_day_ago = timezone.now() - timezone.timedelta(days=1)
-        
-        recent_submissions = SupportTicket.objects.filter(
-            email=email,
-            created_at__gte=one_day_ago
-        ).count()
-        
-        if recent_submissions >= 5:
-            raise serializers.ValidationError(
-                "Rate limit exceeded. You can submit up to 5 tickets per day."
-            )
-    
-    def create(self, validated_data):
-        """Create public ticket submission"""
-        validated_data.pop('recaptcha_token')  # Remove reCAPTCHA token
-        
-        request = self.context.get('request')
-        validated_data['ip_address'] = self.get_client_ip(request)
-        validated_data['is_public_submission'] = True
-        validated_data['status'] = 'pending'
-        
-        ticket = SupportTicket.objects.create(**validated_data)
-        return ticket
 
 
 class AuthenticatedTicketCreateSerializer(serializers.ModelSerializer):

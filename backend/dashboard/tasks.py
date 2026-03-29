@@ -7,6 +7,7 @@ import logging
 
 from .models import ReportSchedule
 from .reporting import send_report
+from notifications.utils import notify_users
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +78,6 @@ def escalate_sla_breaches():
     Runs every 15 minutes via Celery Beat.
     """
     from django.db.utils import OperationalError, ProgrammingError
-    from django.core.mail import send_mail
 
     now = timezone.now()
     escalated_tickets = 0
@@ -85,7 +85,6 @@ def escalate_sla_breaches():
 
     try:
         from tickets.models import SupportTicket
-        from users.models import Notification
 
         breach_window = now + timedelta(hours=2)
 
@@ -113,17 +112,14 @@ def escalate_sla_breaches():
                 recipients.append(ticket.assigned_to)
             if ticket.created_by and ticket.created_by not in recipients:
                 recipients.append(ticket.created_by)
-
-            for recipient in recipients:
-                Notification.objects.get_or_create(
-                    user=recipient,
-                    notification_type=notif_type,
-                    object_id=ticket.id,
-                    defaults={
-                        'message': f'[{level}] Ticket #{ticket.ticket_number}: "{ticket.subject}" – deadline {ticket.sla_deadline.strftime("%Y-%m-%d %H:%M")}',
-                        'is_read': False,
-                    }
-                )
+            notify_users(
+                recipients,
+                title=f'SLA Alert - {ticket.ticket_number or ticket.ticket_id}',
+                message=f'[{level}] Ticket #{ticket.ticket_number}: "{ticket.subject}" - deadline {ticket.sla_deadline.strftime("%Y-%m-%d %H:%M")}',
+                link=f'/tickets/{ticket.id}',
+                category='sla',
+                channels=getattr(settings, 'SLA_NOTIFICATION_CHANNELS', None),
+            )
 
             escalated_tickets += 1
 
@@ -132,7 +128,6 @@ def escalate_sla_breaches():
 
     try:
         from callogs.models import CallLog
-        from users.models import Notification
 
         urgent_jobs = CallLog.objects.filter(
             status__in=['pending', 'assigned'],
@@ -144,17 +139,14 @@ def escalate_sla_breaches():
             recipients = []
             if job.assigned_to:
                 recipients.append(job.assigned_to)
-
-            for recipient in recipients:
-                Notification.objects.get_or_create(
-                    user=recipient,
-                    notification_type='sla_warning',
-                    object_id=job.id,
-                    defaults={
-                        'message': f'[EMERGENCY JOB OVERDUE] Job {job.job_number or f"#{job.id}"} for {job.customer_name} has been pending for over 4 hours.',
-                        'is_read': False,
-                    }
-                )
+            notify_users(
+                recipients,
+                title=f'SLA Alert - {job.job_number or f"Job #{job.id}"}',
+                message=f'[EMERGENCY JOB OVERDUE] Job {job.job_number or f"#{job.id}"} for {job.customer_name} has been pending for over 4 hours.',
+                link=f'/call-logs/{job.id}',
+                category='sla',
+                channels=getattr(settings, 'SLA_NOTIFICATION_CHANNELS', None),
+            )
 
             escalated_jobs += 1
 

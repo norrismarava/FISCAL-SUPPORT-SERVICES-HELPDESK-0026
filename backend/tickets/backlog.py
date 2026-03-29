@@ -1,5 +1,4 @@
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
@@ -7,6 +6,7 @@ from helpdesk_backend.assignment import (
     select_available_technician_for_ticket,
     technician_is_available_for_ticket,
 )
+from notifications.utils import notify_users
 
 from .models import SupportTicket, TicketAuditLog, TicketBacklogEntry
 
@@ -122,17 +122,19 @@ def assign_waiting_ticket_to_technician(technician=None, actor=None, trigger='ca
             metadata={'technician_id': chosen.id, 'trigger': trigger},
         )
 
-        if chosen.email:
-            send_mail(
-                subject=f'Ticket Assigned to You - #{ticket.ticket_number or ticket.ticket_id}',
-                message=f'Hello {chosen.get_full_name() or chosen.username},\n\n'
-                        f'A waiting support ticket has been assigned to you from backlog.\n\n'
-                        f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n'
-                        f'Company: {ticket.company_name}\n'
-                        f'Priority: {ticket.get_priority_display()}\n\n'
-                        f'Best regards,\nFSSHELPDESK Team',
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[chosen.email],
-                fail_silently=True,
-            )
+        notify_users(
+            [chosen],
+            title=f'Ticket Assigned - #{ticket.ticket_number or ticket.ticket_id}',
+            message=(
+                f'Hello {chosen.get_full_name() or chosen.username},\n\n'
+                f'A waiting support ticket has been assigned to you from backlog.\n\n'
+                f'Ticket ID: {ticket.ticket_number or ticket.ticket_id}\n'
+                f'Company: {ticket.company_name}\n'
+                f'Priority: {ticket.get_priority_display()}\n\n'
+                f'Best regards,\nFSSHELPDESK Team'
+            ),
+            link=f'/tickets/{ticket.id}',
+            category='ticket_assignment',
+            channels=getattr(settings, 'ASSIGNMENT_NOTIFICATION_CHANNELS', None),
+        )
         return ticket

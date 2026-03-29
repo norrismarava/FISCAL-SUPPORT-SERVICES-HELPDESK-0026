@@ -1,5 +1,4 @@
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
@@ -7,6 +6,7 @@ from helpdesk_backend.assignment import (
     select_available_technician_for_job,
     technician_is_available_for_job,
 )
+from notifications.utils import notify_users
 
 from .models import CallLog, CallLogActivity, JobBacklogEntry
 
@@ -111,18 +111,19 @@ def assign_waiting_job_to_technician(technician=None, actor=None, trigger='capac
             metadata={'technician_id': chosen.id, 'trigger': trigger},
         )
 
-        if chosen.email:
-            send_mail(
-                subject=f'Job Assigned to You - {call_log.job_number}',
-                message=f'Hello {chosen.get_full_name() or chosen.username},\n\n'
-                        f'A waiting job has been assigned to you from backlog.\n\n'
-                        f'Job Number: {call_log.job_number}\n'
-                        f'Customer: {call_log.customer_name}\n'
-                        f'Fault Type: {call_log.get_fault_type_display()}\n\n'
-                        f'Best regards,\nFSSHELPDESK Team',
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[chosen.email],
-                fail_silently=True,
-            )
+        notify_users(
+            [chosen],
+            title=f'Job Assigned - {call_log.job_number}',
+            message=(
+                f'Hello {chosen.get_full_name() or chosen.username},\n\n'
+                f'A waiting job has been assigned to you from backlog.\n\n'
+                f'Job Number: {call_log.job_number}\n'
+                f'Customer: {call_log.customer_name}\n'
+                f'Fault Type: {call_log.get_fault_type_display()}\n\n'
+                f'Best regards,\nFSSHELPDESK Team'
+            ),
+            link=f'/call-logs/{call_log.id}',
+            category='job_assignment',
+            channels=getattr(settings, 'ASSIGNMENT_NOTIFICATION_CHANNELS', None),
+        )
         return call_log
-

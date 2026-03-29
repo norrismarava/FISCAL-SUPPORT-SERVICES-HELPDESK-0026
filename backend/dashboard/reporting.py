@@ -8,11 +8,11 @@ from django.conf import settings
 from django.db.models import Count, Sum, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
-from django.core.mail import send_mail
 
 from callogs.models import CallLog
 from tickets.models import SupportTicket
 from users.models import User
+from notifications.utils import notify_emails
 
 
 def period_bounds(interval, now=None):
@@ -245,12 +245,11 @@ def send_report(interval='daily', recipients=None, include_fields=None, filters=
     recipients = recipients or get_default_report_recipients()
 
     if recipients:
-        send_mail(
-            subject=f'FSS Helpdesk {interval.title()} Summary Report',
+        notify_emails(
+            recipients,
+            title=f'FSS Helpdesk {interval.title()} Summary Report',
             message=report_text,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=recipients,
-            fail_silently=True,
+            channels=getattr(settings, 'REPORT_NOTIFICATION_CHANNELS', None),
         )
 
     return payload, recipients

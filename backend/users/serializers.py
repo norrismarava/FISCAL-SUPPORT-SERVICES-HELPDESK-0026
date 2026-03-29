@@ -1,7 +1,27 @@
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
+from django.conf import settings
 from .models import User, Department, ClientProfile, Client, LeaveRequest, Notification
+
+MAX_AVATAR_SIZE = 2 * 1024 * 1024  # 2MB
+ALLOWED_AVATAR_TYPES = {'image/jpeg', 'image/png', 'image/webp'}
+ALLOWED_AVATAR_EXTS = {'.jpg', '.jpeg', '.png', '.webp'}
+
+
+def _validate_avatar_file(value):
+    if value is None:
+        return value
+    content_type = getattr(value, 'content_type', '')
+    if content_type and content_type not in ALLOWED_AVATAR_TYPES:
+        raise serializers.ValidationError('Avatar must be a JPG, PNG, or WebP image.')
+    name = (getattr(value, 'name', '') or '').lower()
+    if name and not any(name.endswith(ext) for ext in ALLOWED_AVATAR_EXTS):
+        raise serializers.ValidationError('Avatar must be a JPG, PNG, or WebP image.')
+    size = getattr(value, 'size', 0) or 0
+    if size > MAX_AVATAR_SIZE:
+        raise serializers.ValidationError('Avatar image must be 2MB or smaller.')
+    return value
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -20,6 +40,7 @@ class UserSerializer(serializers.ModelSerializer):
     department_name = serializers.CharField(source='department.name', read_only=True)
     full_name = serializers.CharField(source='get_full_name', read_only=True)
     activated_by_name = serializers.CharField(source='activated_by.get_full_name', read_only=True)
+    avatar = serializers.ImageField(required=False, allow_null=True)
     
     class Meta:
         model = User
@@ -38,6 +59,9 @@ class UserSerializer(serializers.ModelSerializer):
             'password': {'write_only': True}
         }
 
+    def validate_avatar(self, value):
+        return _validate_avatar_file(value)
+
 
 class ClientProfileSerializer(serializers.ModelSerializer):
     user_id = serializers.IntegerField(source='user.id', read_only=True)
@@ -53,6 +77,8 @@ class ClientProfileSerializer(serializers.ModelSerializer):
             'registration_email',
             'registration_phone',
             'registration_address',
+            'registration_company_name',
+            'registration_tin_number',
             'registration_username',
             'registration_role',
             'source_ip',
@@ -78,6 +104,7 @@ class ClientDirectorySerializer(serializers.ModelSerializer):
             'phone',
             'address',
             'company_name',
+            'tin_number',
             'is_active',
             'is_vip',
             'vip_tier',
@@ -168,38 +195,80 @@ class RegisterSerializer(serializers.ModelSerializer):
         validators=[validate_password]
     )
     password2 = serializers.CharField(write_only=True, required=True)
+    company_name = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    tin_number = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    staff_code = serializers.CharField(write_only=True, required=False, allow_blank=True)
     
     class Meta:
         model = User
         fields = [
             'username', 'email', 'password', 'password2',
-            'first_name', 'last_name', 'phone', 'address', 'role'
+            'first_name', 'last_name', 'phone', 'address', 'role',
+            'company_name', 'tin_number', 'staff_code'
         ]
     
     def validate(self, attrs):
         if attrs['password'] != attrs['password2']:
             raise serializers.ValidationError({"password": "Password fields didn't match."})
 
-        # Allow self-registration by selected role.
-        # Clients (role=user) are auto-activated; operational roles remain pending activation.
+        # Public registrations are client-only unless a staff access code is provided.
+        # Staff accounts can always be created by admins via the admin UI.
         allowed_roles = ['admin', 'technician', 'manager', 'accounts', 'user']
+        request = self.context.get('request')
+        is_admin_actor = bool(
+            request
+            and getattr(request, 'user', None)
+            and request.user.is_authenticated
+            and request.user.role == 'admin'
+        )
+        if is_admin_actor:
+            if attrs.get('role') not in allowed_roles:
+                attrs['role'] = 'user'
+        else:
+            requested_role = attrs.get('role') or 'user'
+            staff_self_roles = ['technician', 'manager', 'accounts']
+            if requested_role in staff_self_roles:
+                staff_code = (attrs.get('staff_code') or '').strip()
+                expected_code = getattr(settings, 'STAFF_REGISTRATION_CODE', '') or ''
+                if not expected_code:
+                    raise serializers.ValidationError({'staff_code': 'Staff registration is currently disabled.'})
+                if staff_code != expected_code:
+                    raise serializers.ValidationError({'staff_code': 'Invalid staff access code.'})
+                attrs['role'] = requested_role
+            else:
+                attrs['role'] = 'user'
         if attrs.get('role') not in allowed_roles:
             attrs['role'] = 'user'
+
+        if attrs.get('role') == 'user':
+            company_name = (attrs.get('company_name') or '').strip()
+            tin_number = (attrs.get('tin_number') or '').strip()
+            errors = {}
+            if not company_name:
+                errors['company_name'] = 'Company name is required for client registration.'
+            if not tin_number:
+                errors['tin_number'] = 'TIN number is required for client registration.'
+            if errors:
+                raise serializers.ValidationError(errors)
         
         return attrs
     
     def create(self, validated_data):
         validated_data.pop('password2')
         password = validated_data.pop('password')
+        validated_data.pop('staff_code', None)
 
         role = validated_data.get('role', 'user')
         is_client = role == 'user'
 
-        # Clients are activated immediately; internal roles remain pending admin activation.
+        company_name = (validated_data.pop('company_name', '') or '').strip()
+        tin_number = (validated_data.pop('tin_number', '') or '').strip()
+
+        # All new registrations require admin activation.
         user = User.objects.create(
             **validated_data,
-            is_active=True if is_client else False,
-            is_activated=True if is_client else False
+            is_active=False,
+            is_activated=False
         )
         user.set_password(password)
         user.save()
@@ -221,9 +290,23 @@ class RegisterSerializer(serializers.ModelSerializer):
                     'registration_address': user.address or '',
                     'registration_username': user.username,
                     'registration_full_name': user.get_full_name() or '',
+                    'registration_company_name': company_name,
+                    'registration_tin_number': tin_number,
                     'registration_role': user.role,
                     'source_ip': source_ip,
                     'user_agent': user_agent,
+                }
+            )
+
+            Client.objects.update_or_create(
+                email=user.email,
+                defaults={
+                    'user': user,
+                    'full_name': user.get_full_name() or '',
+                    'phone': user.phone or '',
+                    'address': user.address or '',
+                    'company_name': company_name,
+                    'tin_number': tin_number,
                 }
             )
         
@@ -253,6 +336,7 @@ class UserActivationSerializer(serializers.Serializer):
 class UserProfileSerializer(serializers.ModelSerializer):
     """User profile with full details"""
     department_details = DepartmentSerializer(source='department', read_only=True)
+    avatar = serializers.ImageField(required=False, allow_null=True)
     
     class Meta:
         model = User
@@ -266,6 +350,9 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'username', 'email', 'role', 'is_activated', 
             'is_active', 'date_joined', 'created_at'
         ]
+
+    def validate_avatar(self, value):
+        return _validate_avatar_file(value)
 
 
 class PasswordChangeSerializer(serializers.Serializer):

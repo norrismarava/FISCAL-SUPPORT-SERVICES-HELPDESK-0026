@@ -12,7 +12,7 @@ Resolution order for ticket assignment:
 from django.conf import settings
 from django.db.models import Count, F, IntegerField, Q, Value, Max
 from django.db.models.functions import Coalesce
-from django.core.mail import send_mail
+from notifications.utils import notify_emails
 
 from users.models import User
 
@@ -172,12 +172,11 @@ def send_overload_notification(technicians, context='Assignment'):
             f"tickets={tech.open_ticket_count}, on_duty={getattr(tech, 'is_on_duty', True)}"
         )
 
-    send_mail(
-        subject='FSS Helpdesk Overload Alert',
+    notify_emails(
+        recipients,
+        title='FSS Helpdesk Overload Alert',
         message='\n'.join(lines),
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=recipients,
-        fail_silently=True,
+        channels=getattr(settings, 'OVERLOAD_NOTIFICATION_CHANNELS', None),
     )
 
 
@@ -190,6 +189,7 @@ def select_available_technician_for_ticket(
     required_skills=None,
     is_vip=False,
     account_manager_id=None,
+    preferred_only=False,
 ):
     """
     Select the best available technician for a ticket.
@@ -233,7 +233,7 @@ def select_available_technician_for_ticket(
             return candidate
 
     # 3. Skills-matched any technician
-    if required_skills:
+    if required_skills and not preferred_only:
         candidate = _filter_by_skills(base_qs, required_skills).order_by(*order_fields).first()
         if candidate:
             return candidate
@@ -243,8 +243,12 @@ def select_available_technician_for_ticket(
         candidate = base_qs.filter(id__in=preferred_user_ids).order_by(*order_fields).first()
         if candidate:
             return candidate
+        if preferred_only:
+            return None
 
     # 5. Any available
+    if preferred_only:
+        return None
     return base_qs.order_by(*order_fields).first()
 
 
@@ -252,6 +256,7 @@ def select_available_technician_for_job(
     preferred_user_ids=None,
     threshold=None,
     required_skills=None,
+    preferred_only=False,
 ):
     active_threshold = get_active_load_threshold()
     global_job_cap = threshold if threshold is not None else get_job_threshold()
@@ -262,7 +267,7 @@ def select_available_technician_for_job(
     )
     order_fields = ['open_job_count', 'open_ticket_count', 'active_load', 'id']
 
-    if required_skills:
+    if required_skills and not preferred_only:
         candidate = _filter_by_skills(base_qs, required_skills).order_by(*order_fields).first()
         if candidate:
             return candidate
@@ -271,5 +276,9 @@ def select_available_technician_for_job(
         candidate = base_qs.filter(id__in=preferred_user_ids).order_by(*order_fields).first()
         if candidate:
             return candidate
+        if preferred_only:
+            return None
 
+    if preferred_only:
+        return None
     return base_qs.order_by(*order_fields).first()
