@@ -85,47 +85,13 @@ export const RegisterPage = () => {
   return (
     <div className="auth-page">
       <div className="auth-shell">
-        <section className="auth-visual">
-          <div className="auth-visual-top">
-            <div className="auth-brand">
-              <div className="auth-logo">
-                <img src={fssLogo} alt="Fiscal Support Services" />
-              </div>
-              <div className="auth-brand-text">
-                <strong>Fiscal Support Services</strong>
-                <span>Helpdesk Platform</span>
-              </div>
-            </div>
-            <Link to="/login" className="auth-pill">Sign in</Link>
-          </div>
-
-          <div className="auth-visual-image-wrap">
-            <img
-              src={signupVisual}
-              alt="Fiscal Support Services"
-              className="auth-visual-image"
-            />
-          </div>
-
-          <div className="auth-visual-copy">
-            <h2>Request client access in minutes.</h2>
-            <p>
-              We verify every new client account to keep your data secure and your
-              requests moving fast.
-            </p>
-          </div>
-
-          <div className="auth-visual-features">
-            {FEATURES.map(({ icon: Icon, text }) => (
-              <div className="auth-visual-feature" key={text}>
-                <Icon size={14} />
-                <span>{text}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
         <section className="auth-panel">
+          <div className="auth-panel-top-logo">
+            <div className="auth-panel-logo">
+              <img src={fssLogo} alt="Fiscal Support Services" />
+            </div>
+          </div>
+
           {success ? (
             <>
               <div className="auth-panel-header">
@@ -319,7 +285,7 @@ export const RegisterPage = () => {
           </div>
 
           <div className="auth-security">
-            <Shield size={12} /> 256-bit SSL encrypted · Audit logged
+            <Shield size={12} /> 256-bit SSL encrypted ï¿½ Audit logged
           </div>
         </section>
       </div>

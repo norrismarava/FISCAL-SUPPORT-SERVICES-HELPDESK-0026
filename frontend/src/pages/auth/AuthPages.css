@@ -481,3 +481,36 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Register: single-panel layout (logo inside form) */
+.auth-shell {
+  grid-template-columns: 1fr;
+}
+
+.auth-visual {
+  display: none;
+}
+
+.auth-panel-top-logo {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.auth-panel-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.92);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+
+.auth-panel-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
